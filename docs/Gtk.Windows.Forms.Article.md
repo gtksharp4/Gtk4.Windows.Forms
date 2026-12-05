@@ -13,7 +13,7 @@ designer file, and re-testing the whole surface, all to end up exactly where you
 functionally speaking.
 
 **Gtk.Windows.Forms** takes the other route. It is a compatibility layer that re-implements the
-Windows Forms API on top of **GTK 3** (through GtkSharp), so that an existing WinForms application
+Windows Forms API on top of **GTK 4** (through GtkSharp), so that an existing WinForms application
 can be *recompiled* rather than rewritten, and then run on Windows, Linux and macOS. You keep your
 `Form1.Designer.cs`. You keep the Visual Studio designer. You keep `button1_Click`.
 
@@ -28,7 +28,7 @@ Gtk.Windows.Forms is distributed as a set of NuGet packages, the two central one
 
 | Package | Role |
 | --- | --- |
-| `Gtk.Windows.Forms` | The `System.Windows.Forms` API surface implemented over GTK widgets |
+| `Gtk.Windows.Forms.Base` | The `System.Windows.Forms` API surface implemented over GTK widgets |
 | `Gtk.Drawing` | A `System.Drawing` compatibility shim implemented over GTK/Cairo |
 
 Both are built as **.NET Standard 2.0**. That is a deliberate choice: the library is not pinned to a
@@ -50,8 +50,8 @@ use.
 
 ## Converting a WinForms Project: Step by Step
 
-The conversion is mostly a matter of removing the Windows-specific bits from the project file and
-adding a package reference.
+The conversion is a single package reference. The package removes the Windows-specific bits from
+the project file itself.
 
 ### 1. Check the .NET SDK
 
@@ -79,57 +79,67 @@ Edit the `.csproj`:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Gtk.Windows.Forms" Version="1.3.24.26204" />
+  <PackageReference Include="Gtk.Windows.Forms.Base" Version="1.4.2464.*" />
 </ItemGroup>
 ```
 
 Use the latest version published on NuGet rather than copying the number above verbatim.
 
-### 4. Make the project cross-platform
+### 4. Build: the package makes the project cross-platform
 
-Two edits, both in the `.csproj`.
-
-Change the target framework from the Windows-specific flavour:
+A WinForms project carries two Windows-specific settings: the `-windows` platform moniker on the
+target framework, and the property that pulls in the real Windows Desktop WinForms. You do not edit
+either by hand. On build, the package rewrites the `.csproj` for you:
 
 ```xml
 <!-- before -->
 <TargetFramework>net10.0-windows</TargetFramework>
+<UseWindowsForms>true</UseWindowsForms>
 
-<!-- after -->
+<!-- after: the moniker is stripped and the UseWindowsForms line is removed -->
 <TargetFramework>net10.0</TargetFramework>
 ```
 
-And remove the property that pulls in the real Windows Desktop WinForms:
+Removing `UseWindowsForms` is the edit that matters: it is what makes the SDK reference the Windows
+Desktop `System.Windows.Forms.dll`. With it gone, the types resolve to `Gtk.Windows.Forms` instead,
+which is the substitution the whole approach depends on.
 
-```xml
-<!-- delete this line -->
-<UseWindowsForms>true</UseWindowsForms>
-```
+A few details:
 
-That second edit is the one that matters. `UseWindowsForms` makes the SDK reference the Windows
-Desktop `System.Windows.Forms.dll`; with it gone, the types resolve to `Gtk.Windows.Forms` instead —
-which is precisely the substitution the whole approach depends on.
+* A build cannot change the target framework of the build already running, so the rewrite takes
+  effect from the **next** build. Build once to convert the project, then build again (Visual Studio
+  reloads the changed project file).
+* Multi-targeted projects are handled too: each `-windows` entry in `<TargetFrameworks>` is stripped,
+  and duplicates are collapsed, so `net10.0-windows;net10.0` becomes `net10.0`.
+* Only those two settings change. The rest of the project file is left byte-for-byte as it was, and
+  an already converted project is not touched again.
+* Set the MSBuild property `SkipGtkConvert` to `true` to opt out and keep the project file unchanged.
+
+Since the project file is rewritten in place, commit or back it up first so the change shows up as a
+reviewable diff.
 
 ### 5. Restore and run
 
 ```bash
 dotnet restore
+dotnet build
 dotnet run
 ```
 
-### 6. Make sure GTK 3 is present on the target machine
+### 6. The GTK 4 runtime
 
-The managed layer is in the NuGet package, but GTK itself is a native dependency and has to exist on
-the machine that runs the application:
+The managed layer is in the NuGet package, but GTK itself is a native library. You no longer have to
+install it yourself on every OS:
 
-* **Linux** — GTK 3 is present on any mainstream desktop distribution; on a headless or minimal image
-  install the distribution's `gtk3` package.
-* **macOS** — `brew install gtk+3`.
-* **Windows** — install a GTK 3 runtime.
+* **Windows** — nothing to install. The first build downloads a GTK 4 runtime (about 300 MB) into
+  `%LOCALAPPDATA%\Gtk\4.22.4` and later builds reuse it. Set `SkipGtkInstall` to `true` if you
+  manage the runtime yourself.
+* **Linux** — GTK 4 ships with current mainstream desktop distributions. On a headless or minimal
+  image, install the distribution's package (`libgtk-4-1` on Debian and Ubuntu, `gtk4` on Fedora).
+* **macOS** — `brew install gtk4`.
 
-This is the one genuinely new deployment concern compared with a classic WinForms application, and
-it is worth putting in your installer or container image early rather than discovering it on a test
-machine.
+On Linux and macOS, put the GTK dependency in your installer or container image early rather than
+discovering it on a test machine.
 
 ### A note on the designer
 
@@ -276,8 +286,8 @@ WinForms application, a new requirement to run on Linux or macOS, and no appetit
 that already does its job.
 
 Within that scope it is a genuinely economical option. You keep the codebase, the designer and the
-development workflow; the cost is a package reference, two lines of `.csproj` edits, a GTK runtime on
-the target machine, and a clear-eyed check that your application does not depend on the Windows-bound
+development workflow; the cost is a package reference (which converts the `.csproj` itself), a GTK
+runtime on Linux and macOS target machines, and a clear-eyed check that your application does not depend on the Windows-bound
 areas listed above.
 
 If those boxes tick, a port that would otherwise have been a project becomes an afternoon.
