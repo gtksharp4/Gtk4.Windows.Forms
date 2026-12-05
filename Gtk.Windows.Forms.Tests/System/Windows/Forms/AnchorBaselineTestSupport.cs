@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Drawing;
 
 namespace System.Windows.Forms;
@@ -34,11 +34,13 @@ internal static class AnchorBaselineTestSupport
         Approx(expected.Width, actual.Width, tolerance) &&
         Approx(expected.Height, actual.Height, tolerance);
 
+#pragma warning disable CS0612
     /// <summary>True when the control's GTK allocation matches <paramref name="width" />x<paramref name="height" /> within tolerance.</summary>
     internal static bool AllocatedApprox(Control control, int width, int height, int tolerance = PixelTolerance) =>
         control.Widget is { } widget &&
         Approx(widget.AllocatedWidth, width, tolerance) &&
         Approx(widget.AllocatedHeight, height, tolerance);
+#pragma warning restore CS0612
 
     /// <summary>
     /// Enlarges <paramref name="form" /> so its anchored children see a resize, preferring a real maximise

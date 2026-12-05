@@ -309,9 +309,22 @@
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\Gtk.Drawing\Gtk.Drawing.csproj" />
+        <!-- Build order only: the package ships ResxProcessor under tools/ (Gtk.Windows.Forms.Base.targets runs it). -->
+        <ProjectReference Include="..\ResxProcessor\ResxProcessor.csproj" ReferenceOutputAssembly="false" Private="false"
+                          SkipGetTargetFrameworkProperties="true" SetTargetFramework="TargetFramework=net8.0" />
     </ItemGroup>
+    <!-- The tool's files are gathered when the package is assembled, not when this project is evaluated: an
+         evaluation-time glob ran before ResxProcessor had built on a clean build and packed an empty tools/, so the
+         package's PrepareBuild target failed in every consumer ("The system cannot find the path specified"). -->
+    <Target Name="_PackResxProcessorTool" BeforeTargets="_GetPackageFiles">
+        <ItemGroup>
+            <_ResxProcessorToolFile Include="..\ResxProcessor\bin\$(Configuration)\net8.0\**\*.*" />
+            <None Include="@(_ResxProcessorToolFile)" Pack="True" PackagePath="tools/%(RecursiveDir)" />
+        </ItemGroup>
+        <Error Condition="!Exists('..\ResxProcessor\bin\$(Configuration)\net8.0\ResxProcessor.exe')"
+               Text="ResxProcessor was not built (..\ResxProcessor\bin\$(Configuration)\net8.0\ResxProcessor.exe is missing): the package would ship without its tools/ folder." />
+    </Target>
     <ItemGroup>
-        <None Include="..\ResxProcessor\bin\$(Configuration)\net8.0\**\*.*" Link="tools/%(RecursiveDir)%(Filename)%(Extension)" Pack="True" PackagePath="tools/" />
         <Compile Update="Properties/Resources.Designer.cs">
             <DesignTime>True</DesignTime>
             <AutoGen>True</AutoGen>

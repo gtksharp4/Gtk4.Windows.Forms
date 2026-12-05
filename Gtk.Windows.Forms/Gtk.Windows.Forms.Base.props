@@ -4,10 +4,8 @@
     <NoWarn>$(NoWarn);CS0067;CS0169;CS0419;CS0536;NU1603</NoWarn>
   </PropertyGroup>
 
-  <ItemGroup>
-    <Using Include="System.Drawing" />
-    <Using Include="System.Windows.Forms" />
-  </ItemGroup>
+  <!-- The WinForms implicit usings (System.Drawing, System.Windows.Forms) are in the .targets: they depend on the
+       project's ImplicitUsings, which this file, imported before the project body, cannot see. -->
 
   <ItemGroup>
     <!-- Gtk.Windows.FormsDesigner is NOT listed here: a PackageReference declared in a package's

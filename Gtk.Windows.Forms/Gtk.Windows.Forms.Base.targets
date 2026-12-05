@@ -1,4 +1,11 @@
 ﻿<Project>
+	<!-- The WinForms implicit usings, as the WindowsDesktop SDK adds them: only with ImplicitUsings on. Unconditional
+	     global usings made System.Drawing.Point/Color and System.Windows.Forms.Application ambiguous with WPF's in a
+	     project that also uses WPF and lists its own usings (the WPF-WinForms interop samples). -->
+	<ItemGroup Condition="'$(ImplicitUsings)' == 'enable' or '$(ImplicitUsings)' == 'true'">
+		<Using Include="System.Drawing" />
+		<Using Include="System.Windows.Forms" />
+	</ItemGroup>
 	<Target Name="PrepareBuild" BeforeTargets="BeforeBuild">
 		<Message Importance="High" Text='&quot;$(MSBuildThisFileDirectory)..\tools\ResxProcessor.exe&quot; $(TargetFramework) &quot;$(TargetDir)&quot; &quot;$(MSBuildProjectFullPath)&quot;' />
 		<Exec Command='&quot;$(MSBuildThisFileDirectory)..\tools\ResxProcessor.exe&quot; &quot;$(MSBuildProjectDirectory)&quot;' />
