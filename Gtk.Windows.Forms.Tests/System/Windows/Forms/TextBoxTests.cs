@@ -54,6 +54,37 @@ public class TextBoxTests
     }
 
     [Fact]
+    public void Multiline_ShouldSupportMultipleLines()
+    {
+        var form = new Form();
+        var textBox = new TextBox
+        {
+            Multiline = true,
+            WordWrap = false,
+            ScrollBars = ScrollBars.Both
+        };
+        form.Controls.Add(textBox);
+
+        string? text = null;
+        string[]? lines = null;
+
+        form.Load += (s, e) =>
+        {
+            textBox.Text = "A" + Environment.NewLine + "B";
+            text = textBox.Text;
+            lines = textBox.Lines;
+            Assert.True(textBox.Multiline);
+            Assert.IsType<Gtk.Windows.Forms.Controls.ControlBase.RichTextBoxBase>(textBox.GtkControl);
+            form.Close();
+        };
+
+        form.ShowDialog();
+
+        Assert.Equal("A" + Environment.NewLine + "B", text);
+        Assert.Equal(new[] { "A", "B" }, lines);
+    }
+
+    [Fact]
     public void Lines_ShouldSetAndGet()
     {
         var form = new Form();
@@ -72,8 +103,7 @@ public class TextBoxTests
         form.ShowDialog();
 
         Assert.NotNull(lines);
-        Assert.Single(lines); // joined internally
-        Assert.Equal("ABC", lines[0]);
+        Assert.Equal(new[] { "A", "B", "C" }, lines);
     }
 
     [Fact]
