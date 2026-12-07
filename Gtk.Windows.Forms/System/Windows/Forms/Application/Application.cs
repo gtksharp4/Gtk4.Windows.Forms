@@ -557,6 +557,8 @@ public sealed partial class Application
         // toolstrip past its designed height and pushed the trailing items off the right edge. Collapsing
         // the theme's minimum lets the item's designed Size govern, as it does in WinForms.
         + ".ToolStripEntry,.ToolStripEntry>text{min-height:0;padding-top:0;padding-bottom:0;}\n"
+        + ".WinFormsSingleLineTextBox{min-height:0;padding-top:0;padding-bottom:0;}\n"
+        + ".WinFormsSingleLineTextBox>text{min-height:0;padding-top:3px;padding-bottom:3px;}\n"
         // A WinForms group box notches its caption out of the top border. Gtk3 drew that with
         // gtk_render_frame_gap, a primitive Gtk4 deleted, so GroupBoxBase.OnSnapshot draws the notched
         // border itself and the theme's own uninterrupted rectangle has to go. Making it transparent is not

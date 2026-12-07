@@ -80,6 +80,38 @@ public class TextBoxTests
     }
 
     [Fact]
+    public void SingleLineTextBox_DoesNotOverlapAdjacentButton()
+    {
+        var form = new Form { ClientSize = new Size(600, 200) };
+        var textBox = new TextBox { Bounds = new Rectangle(10, 35, 530, 25) };
+        var button = new Button { Bounds = new Rectangle(545, 35, 35, 25), Text = "..." };
+        form.Controls.Add(textBox);
+        form.Controls.Add(button);
+
+        var textBoxRight = 0;
+        var buttonLeft = 0;
+        var entryWidth = 0;
+        var entryHeight = 0;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            textBoxRight = textBox.Left + textBox.Widget!.Allocation.Width;
+            buttonLeft = button.Left;
+            entryWidth = textBox.self.Allocation.Width;
+            entryHeight = textBox.self.Allocation.Height;
+            form.Close();
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.Equal(540, textBoxRight);
+        Assert.Equal(545, buttonLeft);
+        Assert.True(textBoxRight <= buttonLeft, "the TextBox must not extend underneath its adjacent button");
+        Assert.Equal(530, entryWidth);
+        Assert.InRange(entryHeight, 20, 25);
+    }
+
+    [Fact]
     public void Multiline_ShouldSupportMultipleLines()
     {
         var form = new Form();

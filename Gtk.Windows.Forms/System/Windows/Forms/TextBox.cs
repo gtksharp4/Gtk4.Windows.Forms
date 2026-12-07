@@ -46,6 +46,7 @@ public partial class TextBox : TextBoxBase
         self.Override.sender = this;
         multilineSelf.Override.sender = this;
         widget.Override.sender = this;
+        self.StyleContext.AddClass("WinFormsSingleLineTextBox");
         self.MaxWidthChars = 1;
         self.WidthChars = 0;
         self.Valign = Gtk.Align.Start;
