@@ -1,4 +1,6 @@
-﻿using System.Drawing;
+﻿extern alias gtk;
+
+using System.Drawing;
 using System.Reflection;
 using Application = System.Windows.Forms.Application;
 
@@ -241,6 +243,41 @@ public class FormTests
         Assert.Null(showEx);
         Assert.Same(owner.self, transientFor);
         Assert.True(childVisible);
+    }
+
+    [Fact]
+    public void ExplicitIcon_RemainsVisibleAfterShowingForm()
+    {
+        using var iconStream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Resources", "test.ico"));
+        using var icon = new gtk::System.Drawing.Icon(iconStream);
+        var form = new Form { Icon = icon };
+        var textBox = new TextBox
+        {
+            Multiline = true,
+            Bounds = new Rectangle(10, 10, 240, 100),
+            Text = "first" + Environment.NewLine + "second"
+        };
+        form.Controls.Add(textBox);
+
+        var iconRendered = false;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            Assert.IsType<Gtk.HeaderBar>(form.self.Titlebar);
+            var iconField = typeof(Gtk.Windows.Forms.Controls.ControlBase.FormBase)
+                .GetField("_iconImage", BindingFlags.NonPublic | BindingFlags.Instance);
+            var image = iconField?.GetValue(form.self) as Gtk.Image;
+            iconRendered = image?.Visible == true
+                && image.IsMapped
+                && textBox.Widget?.IsMapped == true
+                && textBox.Text.Contains(Environment.NewLine, StringComparison.Ordinal);
+
+            form.Close();
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.True(iconRendered);
     }
 
     [Fact]

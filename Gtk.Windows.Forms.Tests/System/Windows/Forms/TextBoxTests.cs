@@ -1,5 +1,7 @@
 ﻿#pragma warning disable CS0612
 
+using System.Drawing;
+
 namespace System.Windows.Forms;
 
 extern alias gtk;
@@ -26,7 +28,8 @@ public class TextBoxTests
 
         Assert.NotNull(textBox.self);
         Assert.NotNull(gtkControl);
-        Assert.Equal(textBox.self, gtkControl);
+        Assert.IsAssignableFrom<Gtk.Stack>(gtkControl);
+        Assert.Same(textBox.GtkControl, textBox.Widget);
     }
 
     [Fact]
@@ -61,7 +64,8 @@ public class TextBoxTests
         {
             Multiline = true,
             WordWrap = false,
-            ScrollBars = ScrollBars.Both
+            ScrollBars = ScrollBars.Both,
+            Bounds = new Rectangle(10, 10, 240, 100)
         };
         form.Controls.Add(textBox);
 
@@ -73,15 +77,55 @@ public class TextBoxTests
             textBox.Text = "A" + Environment.NewLine + "B";
             text = textBox.Text;
             lines = textBox.Lines;
-            Assert.True(textBox.Multiline);
-            Assert.IsType<Gtk.Windows.Forms.Controls.ControlBase.RichTextBoxBase>(textBox.GtkControl);
-            form.Close();
         };
+        var multilineRendered = false;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            var widget = textBox.Widget!;
+            multilineRendered = textBox.Multiline
+                && widget.IsMapped
+                && widget.Allocation.Width > 0
+                && widget.Allocation.Height > 0;
+            form.Close();
+            return false;
+        });
 
         form.ShowDialog();
 
+        Assert.True(multilineRendered);
         Assert.Equal("A" + Environment.NewLine + "B", text);
         Assert.Equal(new[] { "A", "B" }, lines);
+    }
+
+    [Fact]
+    public void Multiline_CanBeEnabledAfterAddingToForm()
+    {
+        var form = new Form();
+        var textBox = new TextBox { Bounds = new Rectangle(10, 10, 240, 100) };
+        form.Controls.Add(textBox);
+
+        var multilineRendered = false;
+        form.Load += (s, e) =>
+        {
+            var widget = Assert.IsAssignableFrom<Gtk.Stack>(textBox.GtkControl);
+            textBox.Multiline = true;
+            textBox.Text = "first" + Environment.NewLine + "second";
+            Assert.Equal("multiline", widget.VisibleChildName);
+            Assert.Equal(new[] { "first", "second" }, textBox.Lines);
+        };
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            var widget = (Gtk.Stack)textBox.Widget!;
+            multilineRendered = widget.IsMapped
+                && widget.Allocation.Width > 0
+                && widget.Allocation.Height > 0;
+            form.Close();
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.True(multilineRendered);
     }
 
     [Fact]
@@ -304,26 +348,25 @@ public class TextBoxTests
     }
 
     [Fact]
-    public void GtkControl_ShouldReturnSelf()
+    public void GtkControl_ShouldReturnStableWidget()
     {
         var form = new Form();
         var textBox = new TextBox();
         form.Controls.Add(textBox);
 
         object? gtkControl = null;
-        object? self = null;
+        textBox.Multiline = true;
 
         form.Load += (s, e) =>
         {
             gtkControl = textBox.GtkControl;
-            self = textBox.self;
-
+            Assert.IsAssignableFrom<Gtk.Stack>(gtkControl);
+            Assert.Same(gtkControl, textBox.Widget);
             form.Close();
         };
 
         form.ShowDialog();
 
-        Assert.NotNull(self);
-        Assert.Equal(self, gtkControl);
+        Assert.NotNull(gtkControl);
     }
 }

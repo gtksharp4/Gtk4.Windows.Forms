@@ -23,6 +23,7 @@ public partial class TextBox : TextBoxBase
     public readonly GtkTextBoxBase self = new();
 
     private readonly RichTextBoxBase multilineSelf = new();
+    private readonly TextBoxWidget widget = new();
     private bool multiline;
     private int maxLength;
 
@@ -39,15 +40,24 @@ public partial class TextBox : TextBoxBase
     /// </summary>
     public TextBox() : base()
     {
+        widget.AddNamed(self, "single-line");
+        widget.AddNamed(multilineSelf, "multiline");
+        widget.VisibleChildName = "single-line";
         self.Override.sender = this;
+        multilineSelf.Override.sender = this;
+        widget.Override.sender = this;
         self.MaxWidthChars = 1;
         self.WidthChars = 0;
         self.Valign = Gtk.Align.Start;
         self.Halign = Gtk.Align.Start;
         self.Changed += Self_Changed;
         self.TextInserted += Self_TextInserted;
+        multilineSelf.Halign = Gtk.Align.Fill;
+        multilineSelf.Valign = Gtk.Align.Fill;
+        multilineSelf.Hexpand = true;
+        multilineSelf.Vexpand = true;
         multilineSelf.TextView.Buffer.Changed += MultilineSelf_Changed;
-        multilineSelf.TextView.WrapMode = multiline ? Gtk.WrapMode.WordChar : Gtk.WrapMode.None;
+        multilineSelf.TextView.WrapMode = Gtk.WrapMode.WordChar;
         // Gtk 4: this per-control raw-event handler used a removed *EventArgs type; control-specific
         // input is re-wired via event controllers / native signals and verified at runtime (migration #11).
     }
@@ -58,7 +68,7 @@ public partial class TextBox : TextBoxBase
     /// <value>
     /// The GTK control.
     /// </value>
-    public override object GtkControl => multiline ? multilineSelf : self;
+    public override object GtkControl => widget;
 
     /// <summary>
     /// Gets or sets the lines.
@@ -136,13 +146,13 @@ public partial class TextBox : TextBoxBase
                 multilineSelf.TextView.Buffer.Text = currentText;
                 multilineSelf.TextView.Editable = !ReadOnly;
                 multilineSelf.TextView.WrapMode = WordWrap ? Gtk.WrapMode.WordChar : Gtk.WrapMode.None;
-                self.Text = currentText;
             }
             else
             {
                 self.Text = currentText;
             }
 
+            widget.VisibleChildName = multiline ? "multiline" : "single-line";
             OnMultilineChanged(EventArgs.Empty);
         }
     }
@@ -495,12 +505,27 @@ public partial class TextBox : TextBoxBase
         self.SelectRegion(start, start + length);
     }
 
+    public override bool Focus() => multiline
+        ? multilineSelf.TextView.GrabFocus()
+        : self.GrabFocus();
+
     /// <summary>
     /// Raises the KeyDown event.
     /// </summary>
     protected override void OnKeyDown(System.Windows.Forms.KeyEventArgs e)
     {
         KeyDown?.Invoke(this, e);
+    }
+
+    private sealed class TextBoxWidget : Gtk.Stack, IControlGtk
+    {
+        public TextBoxWidget()
+        {
+            Override = new GtkControlOverride(this);
+            StyleContext.AddClass("TextBox");
+        }
+
+        public GtkControlOverride Override { get; set; }
     }
 
     private void Self_Changed(object sender, EventArgs e)

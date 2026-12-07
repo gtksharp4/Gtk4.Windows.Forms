@@ -24,7 +24,7 @@ public class MaskedTextBoxTests
 
         Assert.NotNull(box.self);
         Assert.NotNull(gtkControl);
-        Assert.Equal(box.self, gtkControl);
+        Assert.IsAssignableFrom<Gtk.Stack>(gtkControl);
     }
 
     [Fact]
@@ -218,6 +218,6 @@ public class MaskedTextBoxTests
         form.ShowDialog();
 
         Assert.NotNull(self);
-        Assert.Equal(self, gtkControl);
+        Assert.IsAssignableFrom<Gtk.Stack>(gtkControl);
     }
 }
