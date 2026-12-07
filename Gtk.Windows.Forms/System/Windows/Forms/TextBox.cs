@@ -49,7 +49,8 @@ public partial class TextBox : TextBoxBase
         self.MaxWidthChars = 1;
         self.WidthChars = 0;
         self.Valign = Gtk.Align.Start;
-        self.Halign = Gtk.Align.Start;
+        self.Halign = Gtk.Align.Fill;
+        self.Hexpand = true;
         self.Changed += Self_Changed;
         self.TextInserted += Self_TextInserted;
         multilineSelf.Halign = Gtk.Align.Fill;

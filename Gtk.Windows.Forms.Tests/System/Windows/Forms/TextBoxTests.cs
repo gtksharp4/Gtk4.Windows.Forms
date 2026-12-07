@@ -57,6 +57,29 @@ public class TextBoxTests
     }
 
     [Fact]
+    public void TextBox_RespectsRequestedWidth()
+    {
+        var form = new Form { ClientSize = new Size(400, 200) };
+        var textBox = new TextBox { Bounds = new Rectangle(10, 10, 240, 30) };
+        form.Controls.Add(textBox);
+
+        var allocatedWidth = 0;
+        var entryWidth = 0;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            allocatedWidth = textBox.Widget!.Allocation.Width;
+            entryWidth = textBox.self.Allocation.Width;
+            form.Close();
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.Equal(240, allocatedWidth);
+        Assert.Equal(240, entryWidth);
+    }
+
+    [Fact]
     public void Multiline_ShouldSupportMultipleLines()
     {
         var form = new Form();
