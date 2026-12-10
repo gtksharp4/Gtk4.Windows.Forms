@@ -311,9 +311,13 @@
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\Gtk.Drawing\Gtk.Drawing.csproj" />
-        <!-- Build order only: the package ships ResxProcessor under tools/ (Gtk.Windows.Forms.Base.targets runs it). -->
+        <!-- Build order only: the package ships ResxProcessor under tools/ (Gtk.Windows.Forms.Base.targets runs it).
+             The inherited TargetFramework is removed rather than set: SetTargetFramework made this a second instance
+             of ResxProcessor (global TargetFramework=net8.0), built in parallel with the solution's and the samples'
+             into the same bin/obj, which failed CI with file-in-use errors. Without a TargetFramework global
+             property every reference resolves to the one instance; ResxProcessor has a single target framework. -->
         <ProjectReference Include="..\ResxProcessor\ResxProcessor.csproj" ReferenceOutputAssembly="false" Private="false"
-                          SkipGetTargetFrameworkProperties="true" SetTargetFramework="TargetFramework=net8.0" />
+                          SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="TargetFramework" />
     </ItemGroup>
     <!-- The tool's files are gathered when the package is assembled, not when this project is evaluated: an
          evaluation-time glob ran before ResxProcessor had built on a clean build and packed an empty tools/, so the
@@ -323,7 +327,10 @@
             <_ResxProcessorToolFile Include="..\ResxProcessor\bin\$(Configuration)\net8.0\**\*.*" />
             <None Include="@(_ResxProcessorToolFile)" Pack="True" PackagePath="tools/%(RecursiveDir)" />
         </ItemGroup>
-        <Error Condition="!Exists('..\ResxProcessor\bin\$(Configuration)\net8.0\ResxProcessor.exe')"
+        <!-- The tool DLL is built everywhere; the .exe apphost only on Windows (elsewhere it has no extension). -->
+        <Error Condition="!Exists('..\ResxProcessor\bin\$(Configuration)\net8.0\ResxProcessor.dll')"
+               Text="ResxProcessor was not built (..\ResxProcessor\bin\$(Configuration)\net8.0\ResxProcessor.dll is missing): the package would ship without its tools/ folder." />
+        <Error Condition="'$(OS)' == 'Windows_NT' and !Exists('..\ResxProcessor\bin\$(Configuration)\net8.0\ResxProcessor.exe')"
                Text="ResxProcessor was not built (..\ResxProcessor\bin\$(Configuration)\net8.0\ResxProcessor.exe is missing): the package would ship without its tools/ folder." />
     </Target>
     <ItemGroup>
