@@ -90,6 +90,8 @@
         </Compile>
         <None Include="Content\System.ComponentModel.cs" Pack="true" PackagePath="content\System.ComponentModel.cs" />
         <None Include="Content\System.Resources.ResourceManager.cs" Pack="true" PackagePath="content\System.Resources.ResourceManager.cs" />
+        <Compile Remove="Content/ApplicationConfiguration.cs" />
+        <None Include="Content\ApplicationConfiguration.cs" Pack="true" PackagePath="content\ApplicationConfiguration.cs" />
         <!-- NuGet auto-imports only build/$(PackageId).props|.targets, so these files must be named
              after the package id (Gtk.Windows.Forms.Base), not after the project. They also go to
              buildTransitive/ so that a project reaching this package through another package gets

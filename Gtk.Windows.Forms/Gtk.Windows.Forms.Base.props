@@ -18,11 +18,14 @@
 
   <ItemGroup>
     <Compile Condition="'$(ExcludeResources)'==''"
+             Include="$(MSBuildThisFileDirectory)../content/ApplicationConfiguration.cs"
+             Link="ApplicationConfiguration.cs" Visible="false" />
+    <Compile Condition="'$(ExcludeResources)'==''"
              Include="$(MSBuildThisFileDirectory)../content/System.ComponentModel.cs"
-             Link="System.ComponentModel.cs" />
+             Link="System.ComponentModel.cs" Visible="false" />
     <Compile Condition="'$(ExcludeResources)'==''"
              Include="$(MSBuildThisFileDirectory)../content/System.Resources.ResourceManager.cs"
-             Link="System.Resources.ResourceManager.cs" />
+             Link="System.Resources.ResourceManager.cs" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

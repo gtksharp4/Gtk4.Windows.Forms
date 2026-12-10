@@ -22,6 +22,11 @@ public partial class TextBox : TextBoxBase
     /// </summary>
     public readonly GtkTextBoxBase self = new();
 
+    private readonly RichTextBoxBase multilineSelf = new();
+    private readonly TextBoxWidget widget = new();
+    private bool multiline;
+    private int maxLength;
+
     /// <summary>
     /// Occurs when a key is pressed while the control has focus.
     /// </summary>
@@ -35,13 +40,26 @@ public partial class TextBox : TextBoxBase
     /// </summary>
     public TextBox() : base()
     {
+        widget.AddNamed(self, "single-line");
+        widget.AddNamed(multilineSelf, "multiline");
+        widget.VisibleChildName = "single-line";
         self.Override.sender = this;
+        multilineSelf.Override.sender = this;
+        widget.Override.sender = this;
+        self.StyleContext.AddClass("WinFormsSingleLineTextBox");
         self.MaxWidthChars = 1;
         self.WidthChars = 0;
         self.Valign = Gtk.Align.Start;
-        self.Halign = Gtk.Align.Start;
+        self.Halign = Gtk.Align.Fill;
+        self.Hexpand = true;
         self.Changed += Self_Changed;
         self.TextInserted += Self_TextInserted;
+        multilineSelf.Halign = Gtk.Align.Fill;
+        multilineSelf.Valign = Gtk.Align.Fill;
+        multilineSelf.Hexpand = true;
+        multilineSelf.Vexpand = true;
+        multilineSelf.TextView.Buffer.Changed += MultilineSelf_Changed;
+        multilineSelf.TextView.WrapMode = Gtk.WrapMode.WordChar;
         // Gtk 4: this per-control raw-event handler used a removed *EventArgs type; control-specific
         // input is re-wired via event controllers / native signals and verified at runtime (migration #11).
     }
@@ -52,7 +70,7 @@ public partial class TextBox : TextBoxBase
     /// <value>
     /// The GTK control.
     /// </value>
-    public override object GtkControl => self;
+    public override object GtkControl => widget;
 
     /// <summary>
     /// Gets or sets the lines.
@@ -64,7 +82,8 @@ public partial class TextBox : TextBoxBase
     {
         get
         {
-            return [self.Text];
+            var text = Text;
+            return text.Split(["\r\n", "\r", "\n"], StringSplitOptions.None);
         }
         set
         {
@@ -74,7 +93,7 @@ public partial class TextBox : TextBoxBase
             }
             else
             {
-                Text = string.Join(string.Empty, value);
+                Text = string.Join(Environment.NewLine, value);
             }
         }
     }
@@ -87,8 +106,16 @@ public partial class TextBox : TextBoxBase
     /// </value>
     public int MaxLength
     {
-        get => self.MaxLength;
-        set => self.MaxLength = value;
+        get => multiline ? maxLength : self.MaxLength;
+        set
+        {
+            maxLength = Math.Max(0, value);
+            self.MaxLength = maxLength;
+            if (multiline && maxLength > 0 && Text.Length > maxLength)
+            {
+                multilineSelf.TextView.Buffer.Text = Text.Substring(0, maxLength);
+            }
+        }
     }
 
     /// <summary>
@@ -105,8 +132,31 @@ public partial class TextBox : TextBoxBase
     /// </value>
     public override bool Multiline
     {
-        get;
-        set;
+        get => multiline;
+        set
+        {
+            if (multiline == value)
+            {
+                return;
+            }
+
+            var currentText = Text;
+            multiline = value;
+
+            if (multiline)
+            {
+                multilineSelf.TextView.Buffer.Text = currentText;
+                multilineSelf.TextView.Editable = !ReadOnly;
+                multilineSelf.TextView.WrapMode = WordWrap ? Gtk.WrapMode.WordChar : Gtk.WrapMode.None;
+            }
+            else
+            {
+                self.Text = currentText;
+            }
+
+            widget.VisibleChildName = multiline ? "multiline" : "single-line";
+            OnMultilineChanged(EventArgs.Empty);
+        }
     }
 
     /// <summary>
@@ -146,11 +196,12 @@ public partial class TextBox : TextBoxBase
     /// </value>
     public override bool ReadOnly
     {
-        get { return self.IsEditable == false; }
+        get { return multiline ? !multilineSelf.TextView.Editable : self.IsEditable == false; }
         set
         {
             var changed = ReadOnly != value;
             self.IsEditable = value == false;
+            multilineSelf.TextView.Editable = value == false;
             if (changed)
             {
                 OnReadOnlyChanged(EventArgs.Empty);
@@ -168,8 +219,18 @@ public partial class TextBox : TextBoxBase
     {
         get
         {
-            if (self.GetSelectionBounds(out var start, out var end))
-                return self.Text.Substring(start, end - start);
+            if (multiline)
+            {
+                if (multilineSelf.TextView.Buffer.GetSelectionBounds(out var multiStart, out var multiEnd))
+                {
+                    return multilineSelf.TextView.Buffer.GetText(multiStart, multiEnd, false);
+                }
+
+                return string.Empty;
+            }
+
+            if (self.GetSelectionBounds(out var entryStart, out var entryEnd))
+                return self.Text.Substring(entryStart, entryEnd - entryStart);
             else
                 return string.Empty;
         }
@@ -191,6 +252,16 @@ public partial class TextBox : TextBoxBase
     {
         get
         {
+            if (multiline)
+            {
+                if (multilineSelf.TextView.Buffer.GetSelectionBounds(out var multiStart, out var multiEnd))
+                {
+                    return multiEnd.Offset - multiStart.Offset;
+                }
+
+                return 0;
+            }
+
             self.GetSelectionBounds(out var start, out var end);
 
             return end - start;
@@ -211,6 +282,16 @@ public partial class TextBox : TextBoxBase
     {
         get
         {
+            if (multiline)
+            {
+                if (multilineSelf.TextView.Buffer.GetSelectionBounds(out var multiStart, out var multiEnd))
+                {
+                    return multiStart.Offset;
+                }
+
+                return multilineSelf.TextView.Buffer.CursorPosition;
+            }
+
             self.GetSelectionBounds(out var start, out var end);
 
             return start;
@@ -226,8 +307,27 @@ public partial class TextBox : TextBoxBase
     /// </value>
     public override string Text
     {
-        get { return self.Text; }
-        set { SetTextCore(() => self.Text = value ?? string.Empty); }
+        get
+        {
+            return multiline
+                ? multilineSelf.TextView.Buffer.Text
+                : self.Text;
+        }
+        set
+        {
+            SetTextCore(() =>
+            {
+                var newText = value ?? string.Empty;
+                if (multiline)
+                {
+                    multilineSelf.TextView.Buffer.Text = newText;
+                }
+                else
+                {
+                    self.Text = newText;
+                }
+            });
+        }
     }
 
     /// <summary>
@@ -236,6 +336,39 @@ public partial class TextBox : TextBoxBase
     /// <value>
     /// The text alignment.
     /// </value>
+    /// <summary>
+    /// Gets or sets whether text wraps in a multiline TextBox.
+    /// </summary>
+    public override bool WordWrap
+    {
+        get => base.WordWrap;
+        set
+        {
+            base.WordWrap = value;
+            multilineSelf.TextView.WrapMode = multiline && value ? Gtk.WrapMode.WordChar : Gtk.WrapMode.None;
+        }
+    }
+
+    private ScrollBars scrollBars = ScrollBars.Both;
+
+    /// <summary>
+    /// Gets or sets which scroll bars are displayed for a multiline TextBox.
+    /// </summary>
+    public ScrollBars ScrollBars
+    {
+        get => scrollBars;
+        set
+        {
+            scrollBars = value;
+            multilineSelf.VscrollbarPolicy = value is ScrollBars.Vertical or ScrollBars.Both
+                ? Gtk.PolicyType.Automatic
+                : Gtk.PolicyType.Never;
+            multilineSelf.HscrollbarPolicy = value is ScrollBars.Horizontal or ScrollBars.Both
+                ? Gtk.PolicyType.Automatic
+                : Gtk.PolicyType.Never;
+        }
+    }
+
     public HorizontalAlignment TextAlign
     {
         get { return textAlign; }
@@ -245,14 +378,17 @@ public partial class TextBox : TextBoxBase
             if (value == HorizontalAlignment.Left)
             {
                 self.Xalign = 0.0f;
+                multilineSelf.TextView.Justification = Gtk.Justification.Left;
             }
             else if (value == HorizontalAlignment.Center)
             {
                 self.Xalign = 0.5f;
+                multilineSelf.TextView.Justification = Gtk.Justification.Center;
             }
             else if (value == HorizontalAlignment.Right)
             {
                 self.Xalign = 1.0f;
+                multilineSelf.TextView.Justification = Gtk.Justification.Right;
             }
         }
     }
@@ -281,10 +417,22 @@ public partial class TextBox : TextBoxBase
     protected override void ReplaceSelectedTextCore(string text)
     {
         int pos;
-        if (self.GetSelectionBounds(out var start, out var end))
+        if (multiline)
         {
-            self.DeleteText(start, end);
-            pos = start;
+            if (multilineSelf.TextView.Buffer.GetSelectionBounds(out var multiStart, out var multiEnd))
+            {
+                multilineSelf.TextView.Buffer.Delete(ref multiStart, ref multiEnd);
+            }
+
+            multilineSelf.TextView.Buffer.InsertAtCursor(text ?? string.Empty);
+            MarkModified();
+            return;
+        }
+
+        if (self.GetSelectionBounds(out var entryStart, out var entryEnd))
+        {
+            self.DeleteText(entryStart, entryEnd);
+            pos = entryStart;
         }
         else
         {
@@ -301,6 +449,17 @@ public partial class TextBox : TextBoxBase
     /// <param name="text">The text to append.</param>
     protected override void AppendTextCore(string text)
     {
+        if (multiline)
+        {
+            // As in WinForms, the caret moves to the end of the appended text and is scrolled into view.
+            var buffer = multilineSelf.TextView.Buffer;
+            var end = buffer.EndIter;
+            buffer.Insert(ref end, text);
+            buffer.PlaceCursor(buffer.EndIter);
+            ScrollToCaretCore();
+            return;
+        }
+
         var pos = self.Text?.Length ?? 0;
         self.InsertText(text, ref pos);
         self.Position = pos;
@@ -315,6 +474,13 @@ public partial class TextBox : TextBoxBase
     public void InsertTextAtCursor(string text)
     {
         if (text == null) return;
+        if (multiline)
+        {
+            multilineSelf.TextView.Buffer.InsertAtCursor(text);
+            MarkModified();
+            return;
+        }
+
         var posi = self.CursorPosition;
         self.InsertText(text, ref posi);
     }
@@ -330,8 +496,32 @@ public partial class TextBox : TextBoxBase
     /// </param>
     public override void Select(int start, int length)
     {
+        if (multiline)
+        {
+            start = start < 0 ? 0 : (start > Text.Length ? Text.Length : start);
+            var endOffset = length < 0
+                ? Text.Length
+                : start + length < 0 ? 0 : (start + length > Text.Length ? Text.Length : start + length);
+            var startIter = multilineSelf.TextView.Buffer.GetIterAtOffset(start);
+            var endIter = multilineSelf.TextView.Buffer.GetIterAtOffset(endOffset);
+            multilineSelf.TextView.Buffer.SelectRange(startIter, endIter);
+            return;
+        }
+
         self.SelectRegion(start, start + length);
     }
+
+    internal override void ScrollToCaretCore()
+    {
+        if (multiline)
+        {
+            multilineSelf.ScrollToCaret();
+        }
+    }
+
+    public override bool Focus() => multiline
+        ? multilineSelf.TextView.GrabFocus()
+        : self.GrabFocus();
 
     /// <summary>
     /// Raises the KeyDown event.
@@ -339,6 +529,17 @@ public partial class TextBox : TextBoxBase
     protected override void OnKeyDown(System.Windows.Forms.KeyEventArgs e)
     {
         KeyDown?.Invoke(this, e);
+    }
+
+    private sealed class TextBoxWidget : Gtk.Stack, IControlGtk
+    {
+        public TextBoxWidget()
+        {
+            Override = new GtkControlOverride(this);
+            StyleContext.AddClass("TextBox");
+        }
+
+        public GtkControlOverride Override { get; set; }
     }
 
     private void Self_Changed(object sender, EventArgs e)
@@ -349,9 +550,20 @@ public partial class TextBox : TextBoxBase
         OnTextChanged(EventArgs.Empty);
     }
 
+    private void MultilineSelf_Changed(object sender, EventArgs e)
+    {
+        if (maxLength > 0 && Text.Length > maxLength)
+        {
+            multilineSelf.TextView.Buffer.Text = Text.Substring(0, maxLength);
+            return;
+        }
+
+        OnTextChanged(EventArgs.Empty);
+    }
+
     private void Self_TextInserted(object o, TextInsertedArgs args)
     {
-        if (KeyDown != null && this.GetType().Name == "TextBox")
+        if (KeyDown != null && this.GetType().Name == "TextBox" && !string.IsNullOrEmpty(args.Text))
         {
             var keytext = args.Text.ToUpper();
             if (char.IsNumber(args.Text[0]))

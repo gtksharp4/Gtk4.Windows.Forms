@@ -1,5 +1,7 @@
 ﻿#pragma warning disable CS0612
 
+using System.Drawing;
+
 namespace System.Windows.Forms;
 
 extern alias gtk;
@@ -26,7 +28,8 @@ public class TextBoxTests
 
         Assert.NotNull(textBox.self);
         Assert.NotNull(gtkControl);
-        Assert.Equal(textBox.self, gtkControl);
+        Assert.IsAssignableFrom<Gtk.Stack>(gtkControl);
+        Assert.Same(textBox.GtkControl, textBox.Widget);
     }
 
     [Fact]
@@ -54,6 +57,133 @@ public class TextBoxTests
     }
 
     [Fact]
+    public void TextBox_RespectsRequestedWidth()
+    {
+        var form = new Form { ClientSize = new Size(400, 200) };
+        var textBox = new TextBox { Bounds = new Rectangle(10, 10, 240, 30) };
+        form.Controls.Add(textBox);
+
+        var allocatedWidth = 0;
+        var entryWidth = 0;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            allocatedWidth = textBox.Widget!.Allocation.Width;
+            entryWidth = textBox.self.Allocation.Width;
+            form.Close();
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.Equal(240, allocatedWidth);
+        Assert.Equal(240, entryWidth);
+    }
+
+    [Fact]
+    public void SingleLineTextBox_DoesNotOverlapAdjacentButton()
+    {
+        var form = new Form { ClientSize = new Size(600, 200) };
+        var textBox = new TextBox { Bounds = new Rectangle(10, 35, 530, 25) };
+        var button = new Button { Bounds = new Rectangle(545, 35, 35, 25), Text = "..." };
+        form.Controls.Add(textBox);
+        form.Controls.Add(button);
+
+        var textBoxRight = 0;
+        var buttonLeft = 0;
+        var entryWidth = 0;
+        var entryHeight = 0;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            textBoxRight = textBox.Left + textBox.Widget!.Allocation.Width;
+            buttonLeft = button.Left;
+            entryWidth = textBox.self.Allocation.Width;
+            entryHeight = textBox.self.Allocation.Height;
+            form.Close();
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.Equal(540, textBoxRight);
+        Assert.Equal(545, buttonLeft);
+        Assert.True(textBoxRight <= buttonLeft, "the TextBox must not extend underneath its adjacent button");
+        Assert.Equal(530, entryWidth);
+        Assert.InRange(entryHeight, 20, 25);
+    }
+
+    [Fact]
+    public void Multiline_ShouldSupportMultipleLines()
+    {
+        var form = new Form();
+        var textBox = new TextBox
+        {
+            Multiline = true,
+            WordWrap = false,
+            ScrollBars = ScrollBars.Both,
+            Bounds = new Rectangle(10, 10, 240, 100)
+        };
+        form.Controls.Add(textBox);
+
+        string? text = null;
+        string[]? lines = null;
+
+        form.Load += (s, e) =>
+        {
+            textBox.Text = "A" + Environment.NewLine + "B";
+            text = textBox.Text;
+            lines = textBox.Lines;
+        };
+        var multilineRendered = false;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            var widget = textBox.Widget!;
+            multilineRendered = textBox.Multiline
+                && widget.IsMapped
+                && widget.Allocation.Width > 0
+                && widget.Allocation.Height > 0;
+            form.Close();
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.True(multilineRendered);
+        Assert.Equal("A" + Environment.NewLine + "B", text);
+        Assert.Equal(new[] { "A", "B" }, lines);
+    }
+
+    [Fact]
+    public void Multiline_CanBeEnabledAfterAddingToForm()
+    {
+        var form = new Form();
+        var textBox = new TextBox { Bounds = new Rectangle(10, 10, 240, 100) };
+        form.Controls.Add(textBox);
+
+        var multilineRendered = false;
+        form.Load += (s, e) =>
+        {
+            var widget = Assert.IsAssignableFrom<Gtk.Stack>(textBox.GtkControl);
+            textBox.Multiline = true;
+            textBox.Text = "first" + Environment.NewLine + "second";
+            Assert.Equal("multiline", widget.VisibleChildName);
+            Assert.Equal(new[] { "first", "second" }, textBox.Lines);
+        };
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            var widget = (Gtk.Stack)textBox.Widget!;
+            multilineRendered = widget.IsMapped
+                && widget.Allocation.Width > 0
+                && widget.Allocation.Height > 0;
+            form.Close();
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.True(multilineRendered);
+    }
+
+    [Fact]
     public void Lines_ShouldSetAndGet()
     {
         var form = new Form();
@@ -72,8 +202,7 @@ public class TextBoxTests
         form.ShowDialog();
 
         Assert.NotNull(lines);
-        Assert.Single(lines); // joined internally
-        Assert.Equal("ABC", lines[0]);
+        Assert.Equal(new[] { "A", "B", "C" }, lines);
     }
 
     [Fact]
@@ -274,26 +403,135 @@ public class TextBoxTests
     }
 
     [Fact]
-    public void GtkControl_ShouldReturnSelf()
+    public void AppendText_Multiline_MovesCaretToEndAndScrollsToIt()
+    {
+        var form = new Form();
+        var textBox = new TextBox
+        {
+            Multiline = true,
+            ScrollBars = ScrollBars.Vertical,
+            Bounds = new Rectangle(10, 10, 240, 80)
+        };
+        form.Controls.Add(textBox);
+
+        var caretAtEnd = false;
+        double value = 0, bottom = -1;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                textBox.AppendText("line " + i + Environment.NewLine);
+            }
+
+            caretAtEnd = textBox.SelectionStart == textBox.TextLength && textBox.SelectionLength == 0;
+            WaitForScroll(form, MultilineView(textBox), adj => adj.Value > 0 && adj.Value >= adj.Upper - adj.PageSize - 1,
+                adj => { value = adj.Value; bottom = adj.Upper - adj.PageSize; });
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.True(caretAtEnd);
+        Assert.True(value > 0, $"Expected the view to scroll down, but its offset is {value}.");
+        Assert.True(value >= bottom - 1, $"Expected the view at the bottom ({bottom}), but its offset is {value}.");
+    }
+
+    [Fact]
+    public void ScrollToCaret_Multiline_ScrollsBackToCaret()
+    {
+        var form = new Form();
+        var textBox = new TextBox
+        {
+            Multiline = true,
+            ScrollBars = ScrollBars.Vertical,
+            Bounds = new Rectangle(10, 10, 240, 80)
+        };
+        form.Controls.Add(textBox);
+
+        double value = -1;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                textBox.AppendText("line " + i + Environment.NewLine);
+            }
+
+            var view = MultilineView(textBox);
+            WaitForScroll(form, view, adj => adj.Value > 0, _ =>
+            {
+                textBox.Select(0, 0);
+                textBox.ScrollToCaret();
+                WaitForScroll(form, view, adj => adj.Value == 0, adj => value = adj.Value);
+            }, closeForm: false);
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.Equal(0, value);
+    }
+
+    [Fact]
+    public void ScrollToCaret_SingleLine_DoesNotThrow()
+    {
+        var textBox = new TextBox { Text = "abc" };
+
+        textBox.ScrollToCaret();
+
+        Assert.Equal("abc", textBox.Text);
+    }
+
+    private static Gtk.TextView MultilineView(TextBox textBox)
+    {
+        var stack = Assert.IsAssignableFrom<Gtk.Stack>(textBox.Widget);
+        var page = Assert.IsType<Gtk.Windows.Forms.Controls.ControlBase.RichTextBoxBase>(stack.GetChildByName("multiline"));
+        return page.TextView;
+    }
+
+    // Polls the view's vertical adjustment until it satisfies the condition (or 3 seconds pass), then
+    // reports it and, unless told otherwise, closes the form.
+    private static void WaitForScroll(Form form, Gtk.TextView view, Func<Gtk.Adjustment, bool> condition,
+        Action<Gtk.Adjustment> done, bool closeForm = true)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        GLib.Timeout.Add(20, () =>
+        {
+            var adj = view.Vadjustment!;
+            if (!condition(adj) && DateTime.UtcNow < deadline)
+            {
+                return true;
+            }
+
+            done(adj);
+            if (closeForm)
+            {
+                form.Close();
+            }
+
+            return false;
+        });
+    }
+
+    [Fact]
+    public void GtkControl_ShouldReturnStableWidget()
     {
         var form = new Form();
         var textBox = new TextBox();
         form.Controls.Add(textBox);
 
         object? gtkControl = null;
-        object? self = null;
+        textBox.Multiline = true;
 
         form.Load += (s, e) =>
         {
             gtkControl = textBox.GtkControl;
-            self = textBox.self;
-
+            Assert.IsAssignableFrom<Gtk.Stack>(gtkControl);
+            Assert.Same(gtkControl, textBox.Widget);
             form.Close();
         };
 
         form.ShowDialog();
 
-        Assert.NotNull(self);
-        Assert.Equal(self, gtkControl);
+        Assert.NotNull(gtkControl);
     }
 }

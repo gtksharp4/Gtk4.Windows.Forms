@@ -170,8 +170,21 @@ public partial class RichTextBox : TextBoxBase
     /// </param>
     protected override void AppendTextCore(string text)
     {
-        var enditer = self.TextView.Buffer.EndIter;
-        self.TextView.Buffer.Insert(ref enditer, text);
+        var buffer = self.TextView.Buffer;
+        var enditer = buffer.EndIter;
+        buffer.Insert(ref enditer, text);
+        buffer.PlaceCursor(buffer.EndIter);
+        // WinForms' RichTextBox follows the caret only when the selection is shown: while focused, or
+        // with HideSelection off. Otherwise the caller uses ScrollToCaret.
+        if (Focused || !HideSelection)
+        {
+            ScrollToCaretCore();
+        }
+    }
+
+    internal override void ScrollToCaretCore()
+    {
+        self.ScrollToCaret();
     }
 
     /// <summary>

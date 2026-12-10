@@ -10,6 +10,36 @@ public sealed class RichTextBoxBase : ScrollableBoxBase
 
     internal Gtk.TextView TextView = new();
 
+    private bool _caretScrollQueued;
+
+    /// <summary>
+    /// Scrolls the view so the caret (the buffer's insert mark) is visible.
+    /// </summary>
+    internal void ScrollToCaret()
+    {
+        TextView.ScrollToMark(TextView.Buffer.InsertMark, 0, false, 0, 0);
+        // GTK measures line heights lazily in an idle pass, so a scroll right after a large insertion
+        // resolves against estimated heights and can stop short. Repeat it once, from a default-priority
+        // idle that runs after that pass; coalesced so a burst of appends queues a single repeat.
+        if (_caretScrollQueued)
+        {
+            return;
+        }
+
+        _caretScrollQueued = true;
+        GLib.Idle.Add(() =>
+        {
+            _caretScrollQueued = false;
+            if (TextView.Handle == IntPtr.Zero)
+            {
+                return false; // disposed while queued
+            }
+
+            TextView.ScrollToMark(TextView.Buffer.InsertMark, 0, false, 0, 0);
+            return false;
+        });
+    }
+
     /// <summary>
     /// Initializes a new instance of the
     /// <see cref="Gtk.Windows.Forms.Controls.ControlBase.RichTextBoxBase" /> class.

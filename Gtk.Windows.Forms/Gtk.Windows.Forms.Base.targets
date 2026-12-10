@@ -6,6 +6,9 @@
 		<Using Include="System.Drawing" />
 		<Using Include="System.Windows.Forms" />
 	</ItemGroup>
+	<!-- The template's ApplicationConfiguration.Initialize(): the WindowsDesktop SDK generates that class only
+	     with UseWindowsForms, which the conversion below removes. In the .targets because UseWindowsForms and
+	     Language are set in the project body. Set ExcludeApplicationConfiguration to opt out. -->
 	<Target Name="PrepareBuild" BeforeTargets="BeforeBuild">
 		<Message Importance="High" Text='&quot;$(MSBuildThisFileDirectory)..\tools\ResxProcessor.exe&quot; $(TargetFramework) &quot;$(TargetDir)&quot; &quot;$(MSBuildProjectFullPath)&quot;' />
 		<Exec Command='&quot;$(MSBuildThisFileDirectory)..\tools\ResxProcessor.exe&quot; &quot;$(MSBuildProjectDirectory)&quot;' />
