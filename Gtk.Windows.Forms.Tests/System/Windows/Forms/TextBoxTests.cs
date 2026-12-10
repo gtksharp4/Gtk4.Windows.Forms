@@ -403,6 +403,116 @@ public class TextBoxTests
     }
 
     [Fact]
+    public void AppendText_Multiline_MovesCaretToEndAndScrollsToIt()
+    {
+        var form = new Form();
+        var textBox = new TextBox
+        {
+            Multiline = true,
+            ScrollBars = ScrollBars.Vertical,
+            Bounds = new Rectangle(10, 10, 240, 80)
+        };
+        form.Controls.Add(textBox);
+
+        var caretAtEnd = false;
+        double value = 0, bottom = -1;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                textBox.AppendText("line " + i + Environment.NewLine);
+            }
+
+            caretAtEnd = textBox.SelectionStart == textBox.TextLength && textBox.SelectionLength == 0;
+            WaitForScroll(form, MultilineView(textBox), adj => adj.Value > 0 && adj.Value >= adj.Upper - adj.PageSize - 1,
+                adj => { value = adj.Value; bottom = adj.Upper - adj.PageSize; });
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.True(caretAtEnd);
+        Assert.True(value > 0, $"Expected the view to scroll down, but its offset is {value}.");
+        Assert.True(value >= bottom - 1, $"Expected the view at the bottom ({bottom}), but its offset is {value}.");
+    }
+
+    [Fact]
+    public void ScrollToCaret_Multiline_ScrollsBackToCaret()
+    {
+        var form = new Form();
+        var textBox = new TextBox
+        {
+            Multiline = true,
+            ScrollBars = ScrollBars.Vertical,
+            Bounds = new Rectangle(10, 10, 240, 80)
+        };
+        form.Controls.Add(textBox);
+
+        double value = -1;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                textBox.AppendText("line " + i + Environment.NewLine);
+            }
+
+            var view = MultilineView(textBox);
+            WaitForScroll(form, view, adj => adj.Value > 0, _ =>
+            {
+                textBox.Select(0, 0);
+                textBox.ScrollToCaret();
+                WaitForScroll(form, view, adj => adj.Value == 0, adj => value = adj.Value);
+            }, closeForm: false);
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.Equal(0, value);
+    }
+
+    [Fact]
+    public void ScrollToCaret_SingleLine_DoesNotThrow()
+    {
+        var textBox = new TextBox { Text = "abc" };
+
+        textBox.ScrollToCaret();
+
+        Assert.Equal("abc", textBox.Text);
+    }
+
+    private static Gtk.TextView MultilineView(TextBox textBox)
+    {
+        var stack = Assert.IsAssignableFrom<Gtk.Stack>(textBox.Widget);
+        var page = Assert.IsType<Gtk.Windows.Forms.Controls.ControlBase.RichTextBoxBase>(stack.GetChildByName("multiline"));
+        return page.TextView;
+    }
+
+    // Polls the view's vertical adjustment until it satisfies the condition (or 3 seconds pass), then
+    // reports it and, unless told otherwise, closes the form.
+    private static void WaitForScroll(Form form, Gtk.TextView view, Func<Gtk.Adjustment, bool> condition,
+        Action<Gtk.Adjustment> done, bool closeForm = true)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        GLib.Timeout.Add(20, () =>
+        {
+            var adj = view.Vadjustment!;
+            if (!condition(adj) && DateTime.UtcNow < deadline)
+            {
+                return true;
+            }
+
+            done(adj);
+            if (closeForm)
+            {
+                form.Close();
+            }
+
+            return false;
+        });
+    }
+
+    [Fact]
     public void GtkControl_ShouldReturnStableWidget()
     {
         var form = new Form();

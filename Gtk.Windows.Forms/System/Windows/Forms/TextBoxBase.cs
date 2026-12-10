@@ -270,6 +270,19 @@ public abstract class TextBoxBase : Control
     }
 
     /// <summary>
+    /// Scrolls the contents of the control to the current caret position.
+    /// </summary>
+    public void ScrollToCaret() => ScrollToCaretCore();
+
+    /// <summary>
+    /// Scrolls the underlying widget so the caret is visible. Overridden per widget; GTK's single-line
+    /// entry keeps its caret visible by itself, so the default does nothing.
+    /// </summary>
+    internal virtual void ScrollToCaretCore()
+    {
+    }
+
+    /// <summary>
     /// Clears all text from the control.
     /// </summary>
     public virtual void Clear()

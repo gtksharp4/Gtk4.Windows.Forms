@@ -292,4 +292,73 @@ public class RichTextBoxTests
         Assert.NotNull(self);
         Assert.Equal(self, gtkControl);
     }
+
+    [Fact]
+    public void AppendText_WithHideSelectionOff_ScrollsToEnd()
+    {
+        var form = new Form();
+        var rtb = new RichTextBox
+        {
+            HideSelection = false,
+            Bounds = new System.Drawing.Rectangle(10, 10, 240, 80)
+        };
+        form.Controls.Add(rtb);
+
+        double value = 0, bottom = -1;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                rtb.AppendText("line " + i + Environment.NewLine);
+            }
+
+            WaitForBottom(form, rtb, (v, b) => { value = v; bottom = b; });
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.True(value > 0 && value >= bottom - 1, $"Expected the view at the bottom ({bottom}), but its offset is {value}.");
+    }
+
+    [Fact]
+    public void ScrollToCaret_ScrollsToCaret()
+    {
+        var form = new Form();
+        var rtb = new RichTextBox { Bounds = new System.Drawing.Rectangle(10, 10, 240, 80) };
+        form.Controls.Add(rtb);
+
+        double value = 0, bottom = -1;
+        form.Shown += (s, e) => GLib.Idle.Add(() =>
+        {
+            rtb.Text = string.Join(Environment.NewLine, Enumerable.Range(0, 100).Select(i => "line " + i));
+            rtb.Select(rtb.TextLength, 0);
+            rtb.ScrollToCaret();
+            WaitForBottom(form, rtb, (v, b) => { value = v; bottom = b; });
+            return false;
+        });
+
+        form.ShowDialog();
+
+        Assert.True(value > 0 && value >= bottom - 1, $"Expected the view at the bottom ({bottom}), but its offset is {value}.");
+    }
+
+    // Polls the view until it is scrolled to the bottom (or 3 seconds pass), reports it and closes the form.
+    private static void WaitForBottom(Form form, RichTextBox rtb, Action<double, double> done)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        GLib.Timeout.Add(20, () =>
+        {
+            var adj = rtb.self.TextView.Vadjustment!;
+            var bottom = adj.Upper - adj.PageSize;
+            if ((adj.Value <= 0 || adj.Value < bottom - 1) && DateTime.UtcNow < deadline)
+            {
+                return true;
+            }
+
+            done(adj.Value, bottom);
+            form.Close();
+            return false;
+        });
+    }
 }

@@ -451,8 +451,12 @@ public partial class TextBox : TextBoxBase
     {
         if (multiline)
         {
-            var end = multilineSelf.TextView.Buffer.EndIter;
-            multilineSelf.TextView.Buffer.Insert(ref end, text);
+            // As in WinForms, the caret moves to the end of the appended text and is scrolled into view.
+            var buffer = multilineSelf.TextView.Buffer;
+            var end = buffer.EndIter;
+            buffer.Insert(ref end, text);
+            buffer.PlaceCursor(buffer.EndIter);
+            ScrollToCaretCore();
             return;
         }
 
@@ -505,6 +509,14 @@ public partial class TextBox : TextBoxBase
         }
 
         self.SelectRegion(start, start + length);
+    }
+
+    internal override void ScrollToCaretCore()
+    {
+        if (multiline)
+        {
+            multilineSelf.ScrollToCaret();
+        }
     }
 
     public override bool Focus() => multiline
