@@ -36,9 +36,9 @@
         <SourceRoot Include="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\'))" />
     </ItemGroup>
     <ItemGroup>
-        <PackageReference Include="Microsoft.Build.Framework" Version="18.0.2" />
+        <PackageReference Include="Microsoft.Build.Framework" Version="18.0.2" ExcludeAssets="runtime" PrivateAssets="all" />
         <PackageReference Include="Net4x.CleanCache" Version="1.0.0" PrivateAssets="All" />
-        <PackageReference Include="Microsoft.Build.Utilities.Core" Version="18.0.2" />
+        <PackageReference Include="Microsoft.Build.Utilities.Core" Version="18.0.2" ExcludeAssets="runtime" PrivateAssets="all" />
     </ItemGroup>
     <ItemGroup>
         <SourceRoot Include="$(MSBuildProjectDirectory)\" />
