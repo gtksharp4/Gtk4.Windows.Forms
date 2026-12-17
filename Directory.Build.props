@@ -104,4 +104,10 @@
         <RemoveDir Directories="$(_OwnCachedPackageDir)" Condition="Exists('$(_OwnCachedPackageDir)')" ContinueOnError="true" />
         <Message Importance="high" Condition="!Exists('$(_OwnCachedPackageDir)')" Text="[cache] Evicted $(PackageId) from the NuGet cache so consumers re-extract the rebuilt package." />
     </Target>
+  <PropertyGroup>
+    <PackageIcon>nuget-icon.png</PackageIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)nuget-icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
 </Project>
