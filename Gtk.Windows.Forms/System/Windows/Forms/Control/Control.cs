@@ -2254,7 +2254,22 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     {
         // This ran the delegate on a thread-pool thread, which is the one place WinForms guarantees it
         // will *not* run. Post it to the GTK main loop instead so it executes on the UI thread.
-        return PostToUiThread(() => method.DynamicInvoke(args));
+        return PostToUiThread(() => InvokeDelegate(method, args));
+    }
+
+    /// <summary>
+    /// Calls <paramref name="method" /> for Invoke and BeginInvoke. Like WinForms, an <see cref="EventHandler" /> given
+    /// no arguments receives this control and <see cref="EventArgs.Empty" />.
+    /// </summary>
+    private object? InvokeDelegate(Delegate method, object[]? args)
+    {
+        if ((args == null || args.Length == 0) && method is EventHandler handler)
+        {
+            handler(this, EventArgs.Empty);
+            return null;
+        }
+
+        return method.DynamicInvoke(args);
     }
 
     /// <summary>
@@ -2924,7 +2939,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         // This queued the delegate and returned immediately, so the result was always null and Invoke
         // gave no ordering guarantee at all. WinForms Invoke blocks until the delegate has run.
         object? result = null;
-        MarshalToUiThread(() => result = method?.DynamicInvoke(args));
+        MarshalToUiThread(() => result = method == null ? null : InvokeDelegate(method, args));
 
         return result;
     }
