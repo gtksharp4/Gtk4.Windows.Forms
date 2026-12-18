@@ -124,6 +124,28 @@ public class ViewerHostingFunctionalTests
     }
 
     [Fact]
+    public void ColorConverter_ParsesTheNamesAResourceStores()
+    {
+        _ = new Panel();
+
+        var converter = global::System.ComponentModel.TypeDescriptor.GetConverter(typeof(global::System.Drawing.Color));
+
+        Assert.True(converter.CanConvertFrom(typeof(string)));
+        Assert.Equal(global::System.Drawing.Color.Blue, converter.ConvertFromInvariantString("Blue"));
+        Assert.Equal(global::System.Drawing.Color.FromArgb(255, 1, 2, 3), converter.ConvertFromInvariantString("255, 1, 2, 3"));
+    }
+
+    [Fact]
+    public void TableLayoutSettings_CanBeReadFromTheTextADesignerResourceStores()
+    {
+        const string text = "<?xml version=\"1.0\" encoding=\"utf-16\"?><TableLayoutSettings><Controls /><Columns Styles=\"Percent,100\" /><Rows Styles=\"Percent,100\" /></TableLayoutSettings>";
+        var converter = global::System.ComponentModel.TypeDescriptor.GetConverter(typeof(TableLayoutSettings));
+
+        Assert.True(converter.CanConvertFrom(typeof(string)));
+        Assert.IsType<TableLayoutSettings>(converter.ConvertFromInvariantString(text));
+    }
+
+    [Fact]
     public void ToolStripItemCollection_Find_MatchesTheNameAndSearchesDropDowns()
     {
         var strip = new ToolStrip();
