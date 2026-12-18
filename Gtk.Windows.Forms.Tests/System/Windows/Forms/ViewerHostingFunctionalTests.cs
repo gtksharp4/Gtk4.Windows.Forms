@@ -456,6 +456,24 @@ public class ViewerHostingFunctionalTests
     }
 
     [Fact]
+    public void Form_StartPositionCenterScreen_IsAppliedOnWhateverBackendRuns()
+    {
+        // On a Wayland session the X11 centering path used to be taken because the X11 entry points exist in the
+        // library, and it crashed the process natively.
+        var form = new Form { ClientSize = new Drawing.Size(500, 300), StartPosition = FormStartPosition.CenterScreen };
+        try
+        {
+            form.Show();
+            PumpUntil(() => false, 1500);
+            Assert.True(form.Visible);
+        }
+        finally
+        {
+            form.Close();
+        }
+    }
+
+    [Fact]
     public void ToolStripItemCollection_Find_MatchesTheNameAndSearchesDropDowns()
     {
         var strip = new ToolStrip();

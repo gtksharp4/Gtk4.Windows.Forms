@@ -58,7 +58,9 @@ internal static class NativeWindowPlacement
             }
 
             var surface = SurfaceOf(form);
-            if (X11GetXid != null && X11GetXdisplay != null && surface != IntPtr.Zero)
+            // The X11 entry points exist in every GTK4 build that has the X11 backend, including when the
+            // session runs on Wayland, where calling them on a Wayland display or surface crashes natively.
+            if (X11GetXid != null && X11GetXdisplay != null && surface != IntPtr.Zero && IsX11Display(DisplayOf(form)))
             {
                 var dpy = X11GetXdisplay(DisplayOf(form));
                 if (dpy == IntPtr.Zero)
@@ -266,6 +268,29 @@ internal static class NativeWindowPlacement
         }, IntPtr.Zero);
         return match;
     }
+
+    /// <summary>Whether <paramref name="display" /> is a <c>GdkX11Display</c>, i.e. the X11 backend is the one running.</summary>
+    private static bool IsX11Display(IntPtr display)
+    {
+        if (display == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        try
+        {
+            var name = g_type_name_from_instance(display);
+
+            return name != IntPtr.Zero && Marshal.PtrToStringAnsi(name) == "GdkX11Display";
+        }
+        catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    [DllImport("libgobject-2.0.so.0")]
+    private static extern IntPtr g_type_name_from_instance(IntPtr instance);
 
     private static IntPtr SurfaceOf(FormBase? form)
     {
