@@ -6,11 +6,28 @@ namespace System.Windows.Forms;
 /// <summary>
 /// Implements the basic functionality of a scroll bar control.
 /// </summary>
+/// <remarks>
+/// The WinForms model is mapped onto the GTK adjustment as <c>Lower = Minimum</c>,
+/// <c>Upper = Maximum + 1</c>, <c>PageSize = PageIncrement = LargeChange</c>, so the thumb can be dragged to
+/// <c>Maximum - LargeChange + 1</c> exactly as in WinForms. <see cref="Scroll" /> is raised only for
+/// changes that come from the user (or from code writing to <see cref="Adjustment" /> directly), never for a
+/// write to <see cref="Value" />, which raises <see cref="ValueChanged" /> alone.
+/// </remarks>
 [DefaultProperty(nameof(Value))]
 [DefaultEvent(nameof(Scroll))]
 public abstract partial class ScrollBar : Control
 {
-    double _oldValue = 0;
+    private int _minimum;
+
+    private int _maximum = 100;
+
+    private int _largeChange = 10;
+
+    private int _smallChange = 1;
+
+    private int _value;
+
+    private bool _programmatic;
 
     /// <summary>
     /// Occurs when scroll.
@@ -28,7 +45,11 @@ public abstract partial class ScrollBar : Control
     /// </summary>
     public ScrollBar() : base()
     {
-        Adjustment?.ValueChanged += Control_ValueChanged;
+        if (Adjustment != null)
+        {
+            SyncAdjustment();
+            Adjustment.ValueChanged += Control_ValueChanged;
+        }
     }
 
     /// <summary>
@@ -40,63 +61,109 @@ public abstract partial class ScrollBar : Control
     public virtual Adjustment? Adjustment { get; }
 
     /// <summary>
-    /// Gets or sets the large change.
+    /// Gets or sets the value added to or subtracted from <see cref="Value" /> for a large scroll; it is also
+    /// the size of the thumb. It never exceeds <c>Maximum - Minimum + 1</c>.
     /// </summary>
-    /// <value>
-    /// The large change.
-    /// </value>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
     public int LargeChange
     {
-        get => (int)(Adjustment?.PageIncrement ?? 0);
-        set => Adjustment?.PageIncrement = value;
+        get => Math.Min(_largeChange, _maximum - _minimum + 1);
+        set
+        {
+            if (value < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "LargeChange must not be negative.");
+            }
+
+            _largeChange = value;
+            SyncAdjustment();
+        }
     }
 
     /// <summary>
-    /// Gets or sets the maximum.
+    /// Gets or sets the upper limit of the scrollable range. A <see cref="Minimum" /> above it is lowered to
+    /// match, and a <see cref="Value" /> above it is brought down.
     /// </summary>
-    /// <value>
-    /// The maximum.
-    /// </value>
     public int Maximum
     {
-        get => (int)(Adjustment?.Upper ?? 0);
-        set => Adjustment?.Upper = value;
+        get => _maximum;
+        set
+        {
+            if (_maximum == value)
+            {
+                return;
+            }
+
+            if (_minimum > value)
+            {
+                _minimum = value;
+            }
+
+            _maximum = value;
+            ClampValueAndSync();
+        }
     }
 
     /// <summary>
-    /// Gets or sets the minimum.
+    /// Gets or sets the lower limit of the scrollable range. A <see cref="Maximum" /> below it is raised to
+    /// match, and a <see cref="Value" /> below it is brought up.
     /// </summary>
-    /// <value>
-    /// The minimum.
-    /// </value>
     public int Minimum
     {
-        get => (int)(Adjustment?.Lower ?? 0);
-        set => Adjustment?.Lower = value;
+        get => _minimum;
+        set
+        {
+            if (_minimum == value)
+            {
+                return;
+            }
+
+            if (_maximum < value)
+            {
+                _maximum = value;
+            }
+
+            _minimum = value;
+            ClampValueAndSync();
+        }
     }
 
     /// <summary>
-    /// Gets or sets the small change.
+    /// Gets or sets the value added to or subtracted from <see cref="Value" /> for a small scroll.
     /// </summary>
-    /// <value>
-    /// The small change.
-    /// </value>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
     public int SmallChange
     {
-        get => (int)(Adjustment?.StepIncrement ?? 0);
-        set => Adjustment?.StepIncrement = value;
+        get => Math.Min(_smallChange, LargeChange);
+        set
+        {
+            if (value < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "SmallChange must not be negative.");
+            }
+
+            _smallChange = value;
+            SyncAdjustment();
+        }
     }
 
     /// <summary>
-    /// Gets or sets the value.
+    /// Gets or sets the position of the thumb, between <see cref="Minimum" /> and <see cref="Maximum" />.
     /// </summary>
-    /// <value>
-    /// The value.
-    /// </value>
+    /// <exception cref="ArgumentOutOfRangeException">The value is outside that range.</exception>
     public int Value
     {
-        get => (int)(Adjustment?.Value ?? 0);
-        set { Adjustment?.Value = value; }
+        get => _value;
+        set
+        {
+            if (value < _minimum || value > _maximum)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value,
+                    $"Value must be between {_minimum} and {_maximum}.");
+            }
+
+            SetValue(value);
+        }
     }
 
     /// <summary>
@@ -115,12 +182,62 @@ public abstract partial class ScrollBar : Control
         ValueChanged?.Invoke(this, e);
     }
 
+    private void SetValue(int value)
+    {
+        var changed = _value != value;
+        _value = value;
+        SyncAdjustment();
+        if (changed)
+        {
+            OnValueChanged(EventArgs.Empty);
+        }
+    }
+
+    private void ClampValueAndSync()
+    {
+        var clamped = Math.Max(_minimum, Math.Min(_maximum, _value));
+        SetValue(clamped);
+    }
+
+    private void SyncAdjustment()
+    {
+        var adjustment = Adjustment;
+        if (adjustment == null)
+        {
+            return;
+        }
+
+        var large = LargeChange;
+        _programmatic = true;
+        try
+        {
+            adjustment.Configure(_value, _minimum, _maximum + 1d, SmallChange, large, large);
+        }
+        finally
+        {
+            _programmatic = false;
+        }
+    }
+
     private void Control_ValueChanged(object sender, EventArgs e)
     {
-        var newValue = Adjustment?.Value??0.0;
+        if (_programmatic || Adjustment == null)
+        {
+            return;
+        }
+
+        var oldValue = _value;
+        var newValue = (int)Adjustment.Value;
+        if (newValue == oldValue)
+        {
+            return;
+        }
+
+        _value = newValue;
         OnValueChanged(e);
-        var args = new ScrollEventArgs(newValue >= _oldValue ? ScrollEventType.SmallIncrement : ScrollEventType.SmallDecrement, (int)_oldValue, (int)newValue);
-        OnScroll(args);
-        _oldValue = newValue;
+        var type = Math.Abs(newValue - oldValue) >= LargeChange && LargeChange > SmallChange
+            ? (newValue > oldValue ? ScrollEventType.LargeIncrement : ScrollEventType.LargeDecrement)
+            : (newValue > oldValue ? ScrollEventType.SmallIncrement : ScrollEventType.SmallDecrement);
+        OnScroll(new ScrollEventArgs(type, oldValue, newValue));
     }
 }
