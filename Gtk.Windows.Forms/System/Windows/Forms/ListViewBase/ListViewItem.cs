@@ -14,6 +14,7 @@ public class ListViewItem : ICloneable, ISerializable, IKeyboardToolTip
     internal bool _checked;
 
     internal FlowBoxChild? _flowBoxChild;
+    internal Gtk.DrawingArea? _ownerDrawArea;
 
     internal ListViewGroup? _group;
 

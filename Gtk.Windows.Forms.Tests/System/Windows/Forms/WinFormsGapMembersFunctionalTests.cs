@@ -472,6 +472,71 @@ public class WinFormsGapMembersFunctionalTests
         Assert.Equal(1, drawn.First(d => d.Text == "two").Index);
     }
 
+    [Fact]
+    public void ListView_OwnerDraw_RaisesDrawItemAgainAfterInvalidate()
+    {
+        var list = new ListView { Size = new Size(300, 200), View = View.Tile, OwnerDraw = true, TileSize = new Size(134, 100) };
+        var count = 0;
+        list.DrawItem += (_, _) => count++;
+        list.Items.Add(new ListViewItem("one"));
+        using var form = Show(list, 400, 300);
+        Assert.True(Pump(() => count > 0));
+        Pump(() => false, 300);
+
+        var before = count;
+        list.Invalidate();
+        Assert.True(Pump(() => count > before), "Invalidate() did not redraw the owner-draw cell");
+
+        before = count;
+        list.Invalidate(new Rectangle(0, 0, 50, 50));
+        Assert.True(Pump(() => count > before), "Invalidate(Rectangle) did not redraw the owner-draw cell");
+    }
+
+    private sealed class LazyTreeView : TreeView
+    {
+        public int Expands;
+
+        protected override void OnBeforeExpand(TreeViewCancelEventArgs e)
+        {
+            Expands++;
+            base.OnBeforeExpand(e);
+        }
+    }
+
+    [Fact]
+    public void BeforeExpand_SubclassOverride_RunsWithoutAnEventHandler()
+    {
+        var tree = new LazyTreeView { Size = new Size(200, 200) };
+        var root = tree.Nodes.Add("root");
+        root.Nodes.Add("child");
+        using var form = Show(tree);
+        Pump(() => tree.Widget!.IsMapped);
+
+        root.Expand();
+        Assert.True(Pump(() => tree.Expands > 0), "OnBeforeExpand override was not called");
+    }
+
+    [Fact]
+    public void TabControl_RemovingAPageBeforeTheSelectedOne_DeselectingReportsTheRealPreviousPage()
+    {
+        var (form, tabs, log) = Tabs();
+        using (form)
+        {
+            tabs.SelectedIndex = 1;
+            Pump(() => log.Count >= 5, 2000);
+            var b = tabs.TabPages[1];
+            tabs.TabPages.RemoveAt(0);
+            Pump(() => false, 200);
+            log.Clear();
+
+            tabs.SelectedIndex = 1;
+            Pump(() => log.Count >= 5, 2000);
+
+            Assert.Equal("Deselecting 0 Deselecting", log[0]);
+            Assert.Same(b, tabs.TabPages[0]);
+        }
+    }
+
     private static Bitmap Swatch(int size) => new(size, size);
 
     [Fact]

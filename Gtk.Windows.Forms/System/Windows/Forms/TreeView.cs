@@ -102,7 +102,14 @@ public partial class TreeView : ScrollableControl
         self.TreeView.TestCollapseRow += TreeView_TestCollapseRow;
         var nodeClick = new Gtk.GestureClick { Button = 0, PropagationPhase = Gtk.PropagationPhase.Capture };
         nodeClick.Pressed += (o, a) =>
-            HandleNodeMouseClick(MapButton(nodeClick.CurrentButton), a.NPress, (int)a.X, (int)a.Y);
+        {
+            // WinForms raises NodeMouseClick once per click; a double click is NodeMouseDoubleClick, which
+            // this control does not have, so the second press is ignored.
+            if (a.NPress <= 1)
+            {
+                HandleNodeMouseClick(MapButton(nodeClick.CurrentButton), a.NPress, (int)a.X, (int)a.Y);
+            }
+        };
         self.TreeView.AddController(nodeClick);
         this.BorderStyle = BorderStyle.Fixed3D;
 
@@ -726,12 +733,8 @@ public partial class TreeView : ScrollableControl
 
     internal void HandleNodeMouseClick(MouseButtons button, int clicks, int x, int y)
     {
-        if (NodeMouseClick == null)
-        {
-            return;
-        }
-
-        if (self.TreeView.GetPathAtPos(x, y, out var path, out _, out _, out _) && path != null
+        self.TreeView.ConvertWidgetToBinWindowCoords(x, y, out var binX, out var binY);
+        if (self.TreeView.GetPathAtPos(binX, binY, out var path, out _, out _, out _) && path != null
             && NodeAtPath(path) is { } node)
         {
             OnNodeMouseClick(new TreeNodeMouseClickEventArgs(node, button, clicks, x, y));
@@ -742,7 +745,7 @@ public partial class TreeView : ScrollableControl
     // children is the standard lazy-loading pattern, and GTK shows what was added once the row opens.
     private void TreeView_TestExpandRow(object o, TestExpandRowArgs args)
     {
-        if (BeforeExpand == null || NodeAtPath(args.Path) is not { } node)
+        if (NodeAtPath(args.Path) is not { } node)
         {
             return;
         }
@@ -754,7 +757,7 @@ public partial class TreeView : ScrollableControl
 
     private void TreeView_TestCollapseRow(object o, TestCollapseRowArgs args)
     {
-        if (BeforeCollapse == null || NodeAtPath(args.Path) is not { } node)
+        if (NodeAtPath(args.Path) is not { } node)
         {
             return;
         }

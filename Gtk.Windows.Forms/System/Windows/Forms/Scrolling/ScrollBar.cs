@@ -233,11 +233,24 @@ public abstract partial class ScrollBar : Control
             return;
         }
 
-        _value = newValue;
-        OnValueChanged(e);
+        // WinForms order: Scroll is raised while Value still holds the old value, a handler may change
+        // NewValue, then Value is assigned and ValueChanged follows. The event type is guessed from the
+        // size of the delta (GTK does not say whether the user dragged the thumb or clicked the trough).
         var type = Math.Abs(newValue - oldValue) >= LargeChange && LargeChange > SmallChange
             ? (newValue > oldValue ? ScrollEventType.LargeIncrement : ScrollEventType.LargeDecrement)
             : (newValue > oldValue ? ScrollEventType.SmallIncrement : ScrollEventType.SmallDecrement);
-        OnScroll(new ScrollEventArgs(type, oldValue, newValue));
+        var args = new ScrollEventArgs(type, oldValue, newValue);
+        OnScroll(args);
+        var applied = Math.Max(_minimum, Math.Min(_maximum, args.NewValue));
+        if (applied == newValue)
+        {
+            // Unchanged by the handler: keep the adjustment as the caller configured it.
+            _value = newValue;
+            OnValueChanged(e);
+        }
+        else
+        {
+            SetValue(applied);
+        }
     }
 }

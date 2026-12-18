@@ -529,7 +529,7 @@ public class ListView : ContainerControl
     /// </summary>
     private void ScheduleItemRebuild()
     {
-        if (_rebuildQueued || !self.IsRealized || Items.Count == 0)
+        if (_rebuildQueued || IsDisposed || !self.IsRealized || Items.Count == 0)
         {
             return;
         }
@@ -643,7 +643,54 @@ public class ListView : ContainerControl
                 args.DrawText();
             }
         };
+        item._ownerDrawArea = area;
         hBox.Append(area);
+    }
+
+    /// <summary>
+    /// Queues a redraw of every owner-draw cell. GTK 4 <c>queue_draw</c> never reaches the children of a
+    /// widget, so the private drawing areas have to be invalidated explicitly.
+    /// </summary>
+    private void QueueOwnerDrawAreas()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        foreach (var item in Items)
+        {
+            item._ownerDrawArea?.QueueDraw();
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Invalidate(System.Drawing.Rectangle rc, bool invalidateChildren)
+    {
+        base.Invalidate(rc, invalidateChildren);
+        if (OwnerDraw)
+        {
+            QueueOwnerDrawAreas();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            if (_largeImageList != null)
+            {
+                _largeImageList.ChangeHandle -= ImageList_Changed;
+            }
+
+            if (_smallImageList != null)
+            {
+                _smallImageList.ChangeHandle -= ImageList_Changed;
+            }
+        }
+
+        base.Dispose(disposing);
     }
 
     /// <summary>
@@ -705,9 +752,20 @@ public class ListView : ContainerControl
     /// </value>
     public bool OwnerDraw
     {
-        get;
-        set;
+        get => _ownerDraw;
+        set
+        {
+            if (_ownerDraw == value)
+            {
+                return;
+            }
+
+            _ownerDraw = value;
+            ScheduleItemRebuild();
+        }
     }
+
+    private bool _ownerDraw;
 
     /// <summary>
     /// Gets or sets a value indicating whether this
@@ -1262,7 +1320,7 @@ public class ListView : ContainerControl
             else
                 flowBox.Insert(flowitem, position);
 
-            if (OwnerDraw && DrawItem != null)
+            if (OwnerDraw)
             {
                 flowitem.HeightRequest = -1;
                 AttachOwnerDrawCell(item, hBox);
@@ -1831,6 +1889,11 @@ public class ListView : ContainerControl
                 OnItemSelectionChanged(new ListViewItemSelectionChangedEventArgs(item, item.Index, item.Selected));
             }
         }
+        if (OwnerDraw)
+        {
+            QueueOwnerDrawAreas();
+        }
+
         OnSelectedIndexChanged(e);
     }
 
