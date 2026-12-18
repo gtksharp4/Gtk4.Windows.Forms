@@ -123,6 +123,19 @@ Each member was checked against real WinForms (net10.0-windows); the differences
 - **`PaddingConverter` parses the `l, t, r, b` form only**, as WinForms does: a single value ("5") throws `ArgumentException`.
 - **`OnXxx` accessibility.** `Control.OnClick`, `Binding.OnBindingComplete`, `LinkLabel.OnLinkClicked`, `TabControl.OnDrawItem` and `UserControl.OnLoad` are `protected virtual` as in WinForms (internal `Raise...` helpers exist for the library and its tests). Still different from WinForms, in the permissive-to-narrow direction: `SplitContainer.OnSplitterMoved` and `OnSplitterMoving` are `protected virtual` (public in the net10.0 WinForms reference), `FileDialog.OnFileOk` and `PropertyGrid.OnComComponentNameChanged` are `protected virtual` (non-virtual there), and `Control.OnEnter`, `Control.OnLeave`, `DataGridView.OnRowPrePaint`/`OnRowPostPaint`, `ToolStripItem.OnLayout`, `TreeView.OnBeforeCollapse`/`OnAfterCollapse` are `protected virtual` (`protected internal` there, which is the same for code outside the assembly).
 
+Found while hosting `PdfViewerControl` and `PageViewer` (Phase 4, steps 1 and 2); fixed unless listed here as a deviation:
+
+- **`Resize`, `SizeChanged` and `ClientSizeChanged` come from the layout pass.** GTK has no per-widget size signal, so they are raised when the dock/anchor pass changes a control's size, after the children of a container are laid out (as `OnResize` does in WinForms). Nested containers are allocated over several frames, so a handler on an outer container can still see an inner control at its old size; hook the inner control's own `Resize` when that matters. The first size seen is recorded, not reported.
+- **`ClientSize` of a shown form resizes the window** (grow and shrink). `Width`/`Height` of a shown form still only grow it: GTK 4 ignores a smaller default size once the window is mapped.
+- **`UserControl.Paint` is raised below the child widgets**, so docked children (scroll bars) are not painted over. `Paint` on other containers is unchanged.
+- **`ScrollBar` has no default size** (WinForms: 17 x 80 / 80 x 17): a bar that is docked without a size has zero thickness.
+- **`ToolStripTextBox.TextBox` does not exist**: the item is not backed by a `TextBox`. `KeyDown`/`KeyPress` are raised from its entry instead.
+- **`TableLayoutSettings` is an empty stub.** Its converter accepts the designer text and returns an empty instance, so a form that stores one in a `.resx` loads, but the table layout it describes is not applied.
+- **One-pixel lines and rectangles are drawn on pixel centres only for odd pen widths** and only when smoothing is off; even widths are untouched.
+- **`ListViewItem.Bounds` is known only for an owner-drawn item** (the bounds of its cell in the list view); other items report `Rectangle.Empty`.
+- **`FormStartPosition.CenterScreen` is a no-op on Wayland** (the X11 path was taken on a Wayland display and crashed the process); X11, Win32 and macOS are unchanged.
+- **A docked status strip reports `Bounds` one pixel off** from WinForms.
+
 ## 3. Open — not yet measured against WinForms
 
 Genuinely unfinished, distinct from the deliberate deviations above.
