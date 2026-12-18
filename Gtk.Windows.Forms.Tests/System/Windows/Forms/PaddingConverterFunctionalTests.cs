@@ -12,7 +12,15 @@ namespace GtkWinForms.Tests.System.Windows.Forms;
 /// </summary>
 public class PaddingConverterFunctionalTests
 {
-    private static readonly CultureInfo Italian = new("it-IT");
+    /// <summary>A culture whose list separator is ";" (as in it-IT), independent of the ICU data of the machine.</summary>
+    private static readonly CultureInfo SemicolonCulture = CreateSemicolonCulture();
+
+    private static CultureInfo CreateSemicolonCulture()
+    {
+        var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        culture.TextInfo.ListSeparator = ";";
+        return culture;
+    }
 
     private static TypeConverter Converter() => TypeDescriptor.GetConverter(typeof(Padding));
 
@@ -41,10 +49,10 @@ public class PaddingConverterFunctionalTests
     [Fact]
     public void ConvertFrom_UsesTheCultureListSeparator()
     {
-        var padding = Assert.IsType<Padding>(Converter().ConvertFrom(null, Italian, "1; 2; 3; 4"));
+        var padding = Assert.IsType<Padding>(Converter().ConvertFrom(null, SemicolonCulture, "1; 2; 3; 4"));
 
         Assert.Equal(new Padding(1, 2, 3, 4), padding);
-        Assert.Throws<ArgumentException>(() => Converter().ConvertFrom(null, Italian, "1, 2, 3, 4"));
+        Assert.Throws<ArgumentException>(() => Converter().ConvertFrom(null, SemicolonCulture, "1, 2, 3, 4"));
         Assert.Throws<ArgumentException>(() => Converter().ConvertFrom(null, CultureInfo.InvariantCulture, "1; 2; 3; 4"));
     }
 
@@ -68,7 +76,7 @@ public class PaddingConverterFunctionalTests
     {
         Assert.Equal("1, 2, 3, 4", Converter().ConvertTo(null, CultureInfo.InvariantCulture, new Padding(1, 2, 3, 4), typeof(string)));
         Assert.Equal("5, 5, 5, 5", Converter().ConvertTo(null, CultureInfo.InvariantCulture, new Padding(5), typeof(string)));
-        Assert.Equal("1; 2; 3; 4", Converter().ConvertTo(null, Italian, new Padding(1, 2, 3, 4), typeof(string)));
+        Assert.Equal("1; 2; 3; 4", Converter().ConvertTo(null, SemicolonCulture, new Padding(1, 2, 3, 4), typeof(string)));
     }
 
     [Fact]
