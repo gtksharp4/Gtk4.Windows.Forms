@@ -165,14 +165,26 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     public float HorizontalResolution => _horizontalResolution;
 
     /// <summary>
-    /// Gets the palette for indexed images, if applicable.
+    /// Gets or sets the palette for indexed images, if applicable. On an indexed <see cref="Bitmap"/> the existing
+    /// pixels are re-coloured through the new palette, as in GDI+.
     /// </summary>
     [Browsable(false)]
     public ColorPalette? Palette
     {
-        get;
+        get => _palette;
+        set
+        {
+            var old = _palette;
+            _palette = value;
+            OnPaletteChanged(old);
+        }
+    }
 
-        set;
+    private ColorPalette? _palette;
+
+    /// <summary>Called after <see cref="Palette"/> was replaced; indexed bitmaps recolour their pixels.</summary>
+    internal virtual void OnPaletteChanged(ColorPalette? oldPalette)
+    {
     }
 
     /// <summary>

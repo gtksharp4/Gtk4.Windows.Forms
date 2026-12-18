@@ -191,7 +191,8 @@ public class Bitmap : Image
     /// </c>.
     /// </param>
     /// <param name="scan0">
-    /// Pointer to an array of bytes that contains the pixel data.
+    /// Pointer to an array of bytes that contains the pixel data. Unlike GDI+, the pixels are copied into the
+    /// new bitmap; the memory is not wrapped, so later changes to it are not reflected in the bitmap.
     /// </param>
     /// <exception cref="T:System.ArgumentException">
     /// A
@@ -224,6 +225,32 @@ public class Bitmap : Image
         InvalidatePixbufDataCache();
     }
 
+    /// <summary>
+    /// Initializes a new instance of the
+    /// <see cref="T:System.Drawing.Bitmap" /> class with the specified size and format.
+    /// </summary>
+    /// <param name="width">
+    /// The width, in pixels, of the new
+    /// <see cref="T:System.Drawing.Bitmap" />.
+    /// </param>
+    /// <param name="height">
+    /// The height, in pixels, of the new
+    /// <see cref="T:System.Drawing.Bitmap" />.
+    /// </param>
+    /// <param name="format">
+    /// The pixel format for the new
+    /// <see cref="T:System.Drawing.Bitmap" />. This must specify a value that begins with
+    /// <c>
+    /// Format
+    /// </c>.
+    /// </param>
+    /// <exception cref="T:System.ArgumentException">
+    /// A
+    /// <see cref="T:System.Drawing.Imaging.PixelFormat" /> value is specified whose name does not start with Format. For example, specifying
+    /// <see cref="T:System.Drawing.Imaging.PixelFormat.Gdi" /> will cause an
+    /// <see cref="T:System.ArgumentException" />, but
+    /// <see cref="T:System.Drawing.Imaging.PixelFormat.Format48bppRgb" /> will not.
+    /// </exception>
     public Bitmap(int width, int height, PixelFormat format)
     {
         this.Width = width;
@@ -659,9 +686,19 @@ public class Bitmap : Image
             throw new ArgumentException($"LockBits does not support the pixel format {format}.", nameof(format));
         }
 
+        if (s_locks.TryGetValue(bitmapData, out _))
+        {
+            throw new InvalidOperationException("Bitmap region is already locked.");
+        }
+
         var region = new Rectangle(x, y, width, height);
         var userBuffer = (flags & ImageLockMode.UserInputBuffer) != 0 && bitmapData.Scan0 != IntPtr.Zero;
         var stride = userBuffer && bitmapData.Stride != 0 ? bitmapData.Stride : GdiPixelLayout.GetStride(width, layout);
+        if (userBuffer && Math.Abs(stride) < GdiPixelLayout.GetStride(width, layout))
+        {
+            throw new ArgumentException("The stride of the user buffer is too small for the region and pixel format.", nameof(bitmapData));
+        }
+
         var scan0 = userBuffer ? bitmapData.Scan0 : Marshal.AllocHGlobal(Math.Max(1, Math.Abs(stride) * height));
 
         try
@@ -683,43 +720,21 @@ public class Bitmap : Image
         bitmapData.Stride = stride;
         bitmapData.PixelFormat = layout;
         bitmapData.Scan0 = scan0;
-        s_locks.Remove(bitmapData);
         s_locks.Add(bitmapData, new LockState(region, flags, layout, this.Palette, scan0, stride, ownsBuffer: !userBuffer));
         return bitmapData;
     }
 
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BitmapData, LockState> s_locks =
-        new System.Runtime.CompilerServices.ConditionalWeakTable<BitmapData, LockState>();
-
-    /// <summary>The pixels handed out by one LockBits call, kept until the matching UnlockBits.</summary>
-    private sealed class LockState
-    {
-        internal LockState(Rectangle region, ImageLockMode mode, PixelFormat format, ColorPalette? palette, IntPtr scan0, int stride, bool ownsBuffer)
-        {
-            Region = region;
-            Mode = mode;
-            Format = format;
-            Palette = palette;
-            Scan0 = scan0;
-            Stride = stride;
-            OwnsBuffer = ownsBuffer;
-        }
-
-        internal Rectangle Region { get; }
-
-        internal ImageLockMode Mode { get; }
-
-        internal PixelFormat Format { get; }
-
-        internal ColorPalette? Palette { get; }
-
-        internal IntPtr Scan0 { get; }
-
-        internal int Stride { get; }
-
-        internal bool OwnsBuffer { get; }
-    }
-
+    /// <summary>
+    /// Makes the default transparent color transparent for this
+    /// <see cref="T:System.Drawing.Bitmap" />.
+    /// </summary>
+    /// <exception cref="T:System.InvalidOperationException">
+    /// The image format of the
+    /// <see cref="T:System.Drawing.Bitmap" /> is an icon format.
+    /// </exception>
+    /// <exception cref="T:System.Exception">
+    /// The operation failed.
+    /// </exception>
     public void MakeTransparent()
     {
         var pixel = s_defaultTransparentColor;
@@ -883,5 +898,63 @@ public class Bitmap : Image
         var manifestResourceStream = type.Module.Assembly.GetManifestResourceStream(type, resource);
 
         return manifestResourceStream;
+    }
+
+    internal override void OnPaletteChanged(ColorPalette? oldPalette)
+    {
+        var pixbuf = this.Pixbuf;
+        var format = GdiPixelLayout.Normalize(this.PixelFormat);
+        if (pixbuf == null || oldPalette == null || !GdiPixelLayout.IsIndexed(format) || pixbuf.Width <= 0 || pixbuf.Height <= 0)
+        {
+            return;
+        }
+
+        // Pixels are stored as RGBA: recover the indices through the old palette, then colour them with the new one.
+        var rect = new Rectangle(0, 0, pixbuf.Width, pixbuf.Height);
+        var stride = GdiPixelLayout.GetStride(rect.Width, format);
+        var buffer = Marshal.AllocHGlobal(Math.Max(1, stride * rect.Height));
+        try
+        {
+            GdiPixelLayout.Export(pixbuf, rect, format, oldPalette, buffer, stride);
+            GdiPixelLayout.Import(pixbuf, rect, format, this.Palette, buffer, stride);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+
+        InvalidatePixbufDataCache();
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BitmapData, LockState> s_locks =
+        new System.Runtime.CompilerServices.ConditionalWeakTable<BitmapData, LockState>();
+
+    /// <summary>The pixels handed out by one LockBits call, kept until the matching UnlockBits.</summary>
+    private sealed class LockState
+    {
+        internal LockState(Rectangle region, ImageLockMode mode, PixelFormat format, ColorPalette? palette, IntPtr scan0, int stride, bool ownsBuffer)
+        {
+            Region = region;
+            Mode = mode;
+            Format = format;
+            Palette = palette;
+            Scan0 = scan0;
+            Stride = stride;
+            OwnsBuffer = ownsBuffer;
+        }
+
+        internal Rectangle Region { get; }
+
+        internal ImageLockMode Mode { get; }
+
+        internal PixelFormat Format { get; }
+
+        internal ColorPalette? Palette { get; }
+
+        internal IntPtr Scan0 { get; }
+
+        internal int Stride { get; }
+
+        internal bool OwnsBuffer { get; }
     }
 }

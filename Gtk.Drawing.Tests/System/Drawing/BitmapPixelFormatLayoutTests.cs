@@ -525,4 +525,105 @@ public class BitmapPixelFormatLayoutTests
             handle.Free();
         }
     }
+
+    [Fact]
+    public void Palette_SetAfterWritingIndices_RecoloursExistingPixels()
+    {
+        using var bmp = new Bitmap(3, 1, PixelFormat.Format8bppIndexed);
+        LockAndWrite(bmp, PixelFormat.Format8bppIndexed, new byte[] { 1, 2, 3, 0 });
+
+        using var other = new Bitmap(1, 1, PixelFormat.Format8bppIndexed);
+        var palette = other.Palette!;
+        palette.Entries[1] = Color.FromArgb(255, 255, 0, 0);
+        palette.Entries[2] = Color.FromArgb(255, 0, 255, 0);
+        palette.Entries[3] = Color.FromArgb(255, 0, 0, 255);
+        bmp.Palette = palette;
+
+        AssertColor(Color.FromArgb(255, 255, 0, 0), bmp.GetPixel(0, 0));
+        AssertColor(Color.FromArgb(255, 0, 255, 0), bmp.GetPixel(1, 0));
+        AssertColor(Color.FromArgb(255, 0, 0, 255), bmp.GetPixel(2, 0));
+    }
+
+    [Theory]
+    [InlineData(PixelFormat.Format16bppRgb565)]
+    [InlineData(PixelFormat.Format4bppIndexed)]
+    [InlineData(PixelFormat.Format48bppRgb)]
+    public void LockBits_UnsupportedFormat_ThrowsArgumentException(PixelFormat format)
+    {
+        using var bmp = Sample();
+
+        Assert.Throws<ArgumentException>(() => bmp.LockBits(new Rectangle(0, 0, 3, 2), ImageLockMode.ReadOnly, format));
+    }
+
+    [Fact]
+    public void Scan0Constructor_UnsupportedFormat_ThrowsArgumentException()
+    {
+        var pixels = new byte[16];
+        var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try
+        {
+            Assert.Throws<ArgumentException>(() => new Bitmap(2, 2, 4, PixelFormat.Format16bppRgb565, handle.AddrOfPinnedObject()));
+        }
+        finally
+        {
+            handle.Free();
+        }
+    }
+
+    [Fact]
+    public void Scan0Constructor_TooSmallStride_ThrowsArgumentException()
+    {
+        var pixels = new byte[32];
+        var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try
+        {
+            Assert.Throws<ArgumentException>(() => new Bitmap(4, 2, 4, PixelFormat.Format32bppArgb, handle.AddrOfPinnedObject()));
+        }
+        finally
+        {
+            handle.Free();
+        }
+    }
+
+    [Fact]
+    public void Scan0Constructor_ZeroPointer_KeepsInitialPixels()
+    {
+        using var bmp = new Bitmap(2, 2, 8, PixelFormat.Format32bppArgb, IntPtr.Zero);
+
+        AssertColor(Color.FromArgb(0, 0, 0, 0), bmp.GetPixel(1, 1));
+    }
+
+    [Fact]
+    public void UnlockBits_CalledTwice_DoesNotApplyOrFreeTwice()
+    {
+        using var bmp = Sample();
+        var data = bmp.LockBits(new Rectangle(0, 0, 3, 2), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+        Marshal.WriteInt32(data.Scan0, unchecked((int)0xFF112233));
+        bmp.UnlockBits(data);
+
+        var exception = Record.Exception(() => bmp.UnlockBits(data));
+
+        Assert.Null(exception);
+        AssertColor(Color.FromArgb(255, 0x11, 0x22, 0x33), bmp.GetPixel(0, 0));
+    }
+
+    [Fact]
+    public void LockBits_ReusedBitmapDataWhileLocked_Throws()
+    {
+        using var bmp = Sample();
+        var data = bmp.LockBits(new Rectangle(0, 0, 3, 2), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() =>
+                bmp.LockBits(new Rectangle(0, 0, 3, 2), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb, data));
+        }
+        finally
+        {
+            bmp.UnlockBits(data);
+        }
+
+        // After unlocking, the same BitmapData can be locked again.
+        var again = bmp.LockBits(new Rectangle(0, 0, 3, 2), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb, data);
+        bmp.UnlockBits(again);
+    }
 }

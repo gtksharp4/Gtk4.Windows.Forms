@@ -44,7 +44,7 @@ public class ImageSaveCodecTests
     private static EncoderParameters Quality(long quality)
     {
         var parameters = new EncoderParameters(1);
-        parameters.Param[0] = new EncoderParameter(Encoder.Quality, quality);
+        parameters.Param![0] = new EncoderParameter(Encoder.Quality, quality);
         return parameters;
     }
 

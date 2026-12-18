@@ -1,5 +1,15 @@
 ﻿## Update History
 
+  #### 2026/12/18
+	1. Bitmap.LockBits and the (width, height, stride, format, scan0) constructor now use the exact GDI+ memory
+	   layout of the requested format. Formats that are not implemented (16bpp, 4bppIndexed, 48/64bpp) throw
+	   ArgumentException instead of returning pixels in the wrong layout; the scan0 constructor used to accept
+	   any format and ignore the data. It copies the pixels; it does not wrap the caller's memory.
+	2. Locking a BitmapData that is still locked throws InvalidOperationException, as in GDI+.
+	3. Setting Palette on an indexed Bitmap recolours the existing pixels through the new palette.
+	4. Image.Save honours the codec and the JPEG quality; JPEG and TIFF retry without options if the saver
+	   rejects them. GetImageEncoders also lists ICO (GDI+ does not), because Image.Save(.., ImageFormat.Icon) works.
+
   #### 2026/11/12
 	1. Gtk.Drawing now type-forwards the full System.Drawing surface: every System.Drawing.Common type it
 	   does not reimplement, plus the primitive facade (Color, Point, Size, Rectangle, PointF, SizeF,

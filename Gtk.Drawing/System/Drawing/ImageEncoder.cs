@@ -35,7 +35,7 @@ internal static class ImageEncoder
                 try
                 {
                     var quality = GetQuality(parameters) ?? DefaultJpegQuality;
-                    return rgb.SaveToBuffer("jpeg", new[] { "quality" }, new[] { quality.ToString(Globalization.CultureInfo.InvariantCulture) });
+                    return SaveWithFallback(rgb, "jpeg", "quality", quality.ToString(Globalization.CultureInfo.InvariantCulture));
                 }
                 finally
                 {
@@ -47,9 +47,23 @@ internal static class ImageEncoder
 
             case "tiff":
                 // Uncompressed ("1"): the default compression names a codec the Gtk4 runtime's libtiff may lack.
-                return pixbuf.SaveToBuffer("tiff", new[] { "compression" }, new[] { "1" });
+                return SaveWithFallback(pixbuf, "tiff", "compression", "1");
             default:
                 return pixbuf.SaveToBuffer("png");
+        }
+    }
+
+    // Some savers (e.g. the glycin-based one) may reject an option: retry without it before giving up.
+    private static byte[] SaveWithFallback(Gdk.Pixbuf pixbuf, string type, string option, string value)
+    {
+        try
+        {
+            return pixbuf.SaveToBuffer(type, new[] { option }, new[] { value });
+        }
+        catch (GLib.GException ex)
+        {
+            System.Diagnostics.GtkLogger.Debug($"Saving {type} with {option}={value} failed; retrying without options.", ex);
+            return pixbuf.SaveToBuffer(type);
         }
     }
 
