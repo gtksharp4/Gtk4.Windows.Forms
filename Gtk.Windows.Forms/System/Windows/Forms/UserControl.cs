@@ -134,10 +134,12 @@ public partial class UserControl : ContainerControl
         base.Dispose(disposing);
     }
 
+    internal void RaiseLoad(System.EventArgs e) => OnLoad(e);
+
     /// <summary>
     /// Raises the Load event.
     /// </summary>
-    protected internal new virtual void OnLoad(System.EventArgs e)
+    protected new virtual void OnLoad(System.EventArgs e)
     {
         Load?.Invoke(this, e);
     }

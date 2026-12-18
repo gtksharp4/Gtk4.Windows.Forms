@@ -3632,6 +3632,9 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         ChangeUICues?.Invoke(this, e);
     }
 
+    /// <summary>Raises <see cref="OnClick" /> for tests and for callers in the library, since WinForms makes it protected.</summary>
+    internal void RaiseOnClick(EventArgs e) => OnClick(e);
+
     /// <summary>
     /// Raises the
     /// <see cref="T:System.Windows.Forms.Control.Click" /> event.
@@ -3641,7 +3644,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// <see cref="T:System.EventArgs" /> instance containing the event data.
     /// </param>
     [EditorBrowsable(EditorBrowsableState.Advanced)]
-    protected internal virtual void OnClick(EventArgs e)
+    protected virtual void OnClick(EventArgs e)
     {
         Click?.Invoke(this, e);
     }

@@ -211,7 +211,7 @@ public partial class ToolStrip : ScrollableControl
     /// <summary>
     /// Raises the Click event.
     /// </summary>
-    protected internal override void OnClick(System.EventArgs e)
+    protected override void OnClick(System.EventArgs e)
     {
         Click?.Invoke(this, e);
     }

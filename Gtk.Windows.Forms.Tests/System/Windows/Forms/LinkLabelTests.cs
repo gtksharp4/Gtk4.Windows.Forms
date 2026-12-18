@@ -113,7 +113,7 @@ public class LinkLabelTests
         form.Load += (s, e) =>
         {
             linkLabel.Click += (sender, args) => clicked = true;
-            linkLabel.OnClick(e);
+            linkLabel.RaiseOnClick(e);
             form.Close();
         };
 
@@ -140,7 +140,7 @@ public class LinkLabelTests
                 linkArg = args.Link;
             };
 
-            linkLabel.OnLinkClicked(new LinkLabelLinkClickedEventArgs(new LinkLabel.Link { Description = linkLabel.Text }));
+            linkLabel.RaiseLinkClicked(new LinkLabelLinkClickedEventArgs(new LinkLabel.Link { Description = linkLabel.Text }));
             form.Close();
         };
 
