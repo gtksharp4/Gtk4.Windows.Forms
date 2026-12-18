@@ -29,13 +29,6 @@ public partial class UserControl : ContainerControl
 
     private readonly Gtk.Overlay contaner;
 
-    private bool Is_Control_Shown;
-
-    /// <summary>
-    /// Occurs when the control is loaded.
-    /// </summary>
-    public override event EventHandler? Load;
-
     /// <summary>
     /// Occurs when parent changed.
     /// </summary>
@@ -62,7 +55,6 @@ public partial class UserControl : ContainerControl
         self.Add(contaner);
         // Gtk 4: this per-control raw-event handler used a removed *EventArgs type; control-specific
         // input is re-wired via event controllers / native signals and verified at runtime (migration #11).
-        self.Shown += Self_Shown;
     }
 
 
@@ -137,14 +129,6 @@ public partial class UserControl : ContainerControl
     internal void RaiseLoad(System.EventArgs e) => OnLoad(e);
 
     /// <summary>
-    /// Raises the Load event.
-    /// </summary>
-    protected new virtual void OnLoad(System.EventArgs e)
-    {
-        Load?.Invoke(this, e);
-    }
-
-    /// <summary>
     /// Raises the
     /// <see cref="T:System.Windows.Forms.Control.Paint" /> event.
     /// Override to perform custom painting for the control.
@@ -168,14 +152,5 @@ public partial class UserControl : ContainerControl
     protected override void OnParentChanged(EventArgs e)
     {
         ParentChanged?.Invoke(this, e);
-    }
-
-    private void Self_Shown(object sender, EventArgs e)
-    {
-        if (Is_Control_Shown == false)
-        {
-            Is_Control_Shown = true;
-            OnLoad(EventArgs.Empty);
-        }
     }
 }

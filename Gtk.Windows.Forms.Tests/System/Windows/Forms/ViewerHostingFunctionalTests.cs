@@ -81,6 +81,48 @@ public class ViewerHostingFunctionalTests
         Assert.Empty(form.Controls.Find("inPage", false));
     }
 
+    private sealed class LoadProbe : UserControl
+    {
+        public int Loads;
+        public bool HadParentForm;
+
+        protected override void OnLoad(EventArgs e)
+        {
+            Loads++;
+            HadParentForm = ParentForm != null;
+            base.OnLoad(e);
+        }
+    }
+
+    [Fact]
+    public void UserControl_RaisesLoadOnceWhenItsFormIsShown()
+    {
+        var form = new Form();
+        var control = new LoadProbe();
+        var loadEvents = 0;
+        control.Load += (s, e) => loadEvents++;
+        form.Controls.Add(control);
+        try
+        {
+            Assert.Equal(0, control.Loads);
+
+            form.Show();
+            Assert.True(PumpUntil(() => control.Loads > 0));
+            for (var i = 0; i < 20; i++)
+            {
+                Application.DoEvents();
+            }
+
+            Assert.Equal(1, control.Loads);
+            Assert.Equal(1, loadEvents);
+            Assert.True(control.HadParentForm);
+        }
+        finally
+        {
+            form.Close();
+        }
+    }
+
     [Fact]
     public void ToolStripItemCollection_Find_MatchesTheNameAndSearchesDropDowns()
     {
