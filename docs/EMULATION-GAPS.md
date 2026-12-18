@@ -102,6 +102,19 @@ An opt-in Windows-only backend that hosts the legacy `SHDocVw.WebBrowser` Active
 
 ---
 
+### 2.9 Members added for PdfViewerLibrary, and where they differ
+
+Each member was checked against real WinForms (net10.0-windows); the differences that remain are:
+
+- **`ControlPaint.DrawReversibleFrame(Rectangle, Color, FrameStyle)` is a no-op.** WinForms XORs the frame onto the desktop; GTK 4 has no screen device context and Wayland forbids drawing outside the window. Draw the rubber band in the control's `Paint` handler instead.
+- **`TreeView.NodeMouseClick` is raised on mouse press, not release.** GTK's tree view claims the pointer sequence when the button goes down and cancels any gesture next to it, so a release is never seen. Coordinates are tree-view client coordinates.
+- **`ListView.DrawItem` draws into the item's own cell.** `DrawListViewItemEventArgs.Bounds` is `(0, 0, width, height)` in item-local coordinates, not in list-view client coordinates. The cell is `TileSize` in `View.Tile`. `DrawListViewColumnHeader` and `DrawSubItem` are not raised.
+- **`Form.ParentForm` keeps its older meaning (the owner form).** `ContainerControl.ParentForm` (the form the control sits on, as in WinForms) is public; `Form` hides it with its own owner-based property, so `((ContainerControl)form).ParentForm` and `form.ParentForm` can differ.
+- **`Form.AutoScaleBaseSize` is stored and read back but does not trigger scaling**, like `AutoScaleDimensions` (this library never applies auto-scaling implicitly, see the note in `ContainerControl`).
+- **`ScrollBar`**: `Scroll` is raised only for changes the user (or code writing to `Adjustment`) makes, never for a write to `Value`, as in WinForms. The GTK adjustment is `Lower = Minimum`, `Upper = Maximum + 1`, `PageSize = LargeChange`, so the thumb stops at `Maximum - LargeChange + 1` while `Value` itself may still be set up to `Maximum`.
+- **A mouse button held inside a control** keeps `MouseMove`/`MouseUp` flowing to it, with unclipped client coordinates, through GTK's implicit pointer grab. The grab is GTK's behaviour and no test can inject a pointer into a test display, so it is covered by the control-side handlers only. `Click` is not raised when the button is released outside the control.
+- **Custom-painted controls**: a bare `Control` (or any subclass that does not bring its own widget) is now backed by the same widget as `Panel`, so it receives `OnPaint`/`Paint` and can host children; `UserControl.Paint` is the inherited event.
+
 ## 3. Open — not yet measured against WinForms
 
 Genuinely unfinished, distinct from the deliberate deviations above.
