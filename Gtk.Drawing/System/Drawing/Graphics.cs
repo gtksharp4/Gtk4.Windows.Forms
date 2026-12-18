@@ -126,15 +126,23 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
     /// <summary>
     /// Gets the horizontal resolution, in dots per inch.
     /// </summary>
-    public float DpiX => DefaultDpi;
+    public float DpiX => _unitsPerInch;
 
     /// <summary>
     /// Gets the vertical resolution, in dots per inch.
     /// </summary>
-    public float DpiY => DefaultDpi;
+    public float DpiY => _unitsPerInch;
 
     /// <summary>Screen DPI assumed for this surface (GDI+ reports the device DPI; 96 is the norm).</summary>
     private const float DefaultDpi = 96f;
+
+    /// <summary>
+    /// How many <see cref="GraphicsUnit.Display" /> units make an inch: 96 on a screen surface, 100 on a printer page,
+    /// where WinForms defines Display as 1/100 inch. Set by the print layer.
+    /// </summary>
+    private float _unitsPerInch = DefaultDpi;
+
+    internal void SetDisplayUnitsPerInch(float unitsPerInch) => _unitsPerInch = unitsPerInch;
 
     /// <summary>
     /// Gets or sets the interpolation mode used for scaling operations.
@@ -209,12 +217,12 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
     /// <summary>
     /// How many device pixels one unit of <paramref name="unit" /> covers at the default 96 dpi.
     /// </summary>
-    private static double PixelsPerUnit(GraphicsUnit unit) => unit switch
+    private double PixelsPerUnit(GraphicsUnit unit) => unit switch
     {
-        GraphicsUnit.Point => DefaultDpi / 72d,
-        GraphicsUnit.Inch => DefaultDpi,
-        GraphicsUnit.Document => DefaultDpi / 300d,
-        GraphicsUnit.Millimeter => DefaultDpi / 25.4d,
+        GraphicsUnit.Point => _unitsPerInch / 72d,
+        GraphicsUnit.Inch => _unitsPerInch,
+        GraphicsUnit.Document => _unitsPerInch / 300d,
+        GraphicsUnit.Millimeter => _unitsPerInch / 25.4d,
         _ => 1d
     };
 
