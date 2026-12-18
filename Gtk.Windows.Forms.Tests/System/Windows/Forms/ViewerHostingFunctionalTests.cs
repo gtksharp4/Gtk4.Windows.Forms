@@ -356,6 +356,31 @@ public class ViewerHostingFunctionalTests
     }
 
     [Fact]
+    public void ListViewItem_Bounds_AreTheTileOfAnOwnerDrawnListView()
+    {
+        var form = new Form { ClientSize = new Drawing.Size(400, 400) };
+        var list = new ListView { Dock = DockStyle.Fill, View = View.Tile, OwnerDraw = true, TileSize = new Drawing.Size(134, 100) };
+        list.Items.Add("1");
+        list.Items.Add("2");
+        form.Controls.Add(list);
+        try
+        {
+            form.Show();
+            PumpUntil(() => false, 800);
+            var first = list.Items[0].Bounds;
+            var second = list.Items[1].Bounds;
+            Assert.Equal(new Drawing.Size(134, 100), first.Size);
+            Assert.Equal(new Drawing.Size(134, 100), second.Size);
+            Assert.NotEqual(first.Location, second.Location);
+            Assert.True(first.X >= 0 && first.Y >= 0 && first.Right <= list.Width, $"first tile {first}, list {list.Size}");
+        }
+        finally
+        {
+            form.Close();
+        }
+    }
+
+    [Fact]
     public void ToolStripItemCollection_Find_MatchesTheNameAndSearchesDropDowns()
     {
         var strip = new ToolStrip();

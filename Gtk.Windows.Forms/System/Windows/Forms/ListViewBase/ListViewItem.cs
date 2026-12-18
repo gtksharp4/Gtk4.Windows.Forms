@@ -438,7 +438,19 @@ public class ListViewItem : ICloneable, ISerializable, IKeyboardToolTip
     /// </value>
     public Rectangle Bounds
     {
-        get;
+        get
+        {
+            // Known only for an owner-drawn item: its cell is the one widget that exists per item.
+            if (_ownerDrawArea is not { } cell || _listView?.GtkControl is not Gtk.Widget host
+                || !cell.TranslateCoordinates(host, 0, 0, out var x, out var y))
+            {
+                return Rectangle.Empty;
+            }
+
+#pragma warning disable CS0612
+            return new Rectangle((int)x, (int)y, cell.AllocatedWidth, cell.AllocatedHeight);
+#pragma warning restore CS0612
+        }
     }
 
     /// <summary>
