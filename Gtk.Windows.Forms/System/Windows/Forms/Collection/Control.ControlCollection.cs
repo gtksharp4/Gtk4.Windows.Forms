@@ -609,7 +609,9 @@ public partial class Control
                 }
                 if (_ownerControl is Gtk.Overlay lay)
                 {
-                    if (item is StatusStrip statusbar)
+                    // The status strip of a form lives in the window's content area; any other container (a user
+                    // control) lays it out as an ordinary docked child.
+                    if (item is StatusStrip statusbar && _owner is Form)
                     {
                         if (_owner is Form form)
                         {

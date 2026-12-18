@@ -82,6 +82,13 @@ public partial class Control
     /// </remarks>
     private Size LayoutClientSize() => RealLayoutClientSize() ?? new Size(Width, Height);
 
+    /// <summary>
+    /// Whether <paramref name="entry" /> is a status strip of a <see cref="Form" />, which lives in the window's content area and
+    /// is not part of this container's overlay. The status strip of any other container, a user control for example, is an
+    /// ordinary docked child.
+    /// </summary>
+    private bool IsWindowStatusStrip(object? entry) => entry is StatusStrip && this is Form;
+
     /// <summary>The overlay's real allocation, or <see langword="null" /> while it has none.</summary>
     private Size? RealLayoutClientSize()
     {
@@ -92,7 +99,7 @@ public partial class Control
             {
                 // A StatusStrip lives in the window's content area, not in this overlay (see LayoutChildren).
                 if (entry is Control child
-                    && entry is not StatusStrip
+                    && !IsWindowStatusStrip(entry)
                     && child.Widget?.Parent is Gtk.Overlay overlay
                     && overlay.AllocatedWidth > 1
                     && overlay.AllocatedHeight > 1)
@@ -267,7 +274,7 @@ public partial class Control
             || child._anchorBaselineKind != AnchorBaselineKind.None
             || child.Widget == null
             || child.Dock != DockStyle.None
-            || child is StatusStrip
+            || IsWindowStatusStrip(child)
             || !TryGetLayoutBaseline(out var size, out var kind))
         {
             return;
@@ -532,7 +539,7 @@ public partial class Control
         {
             foreach (var entry in controls)
             {
-                if (entry is Control { Widget: not null } child && entry is not StatusStrip)
+                if (entry is Control { Widget: not null } child && !IsWindowStatusStrip(entry))
                 {
                     return child;
                 }
@@ -592,7 +599,7 @@ public partial class Control
             // drive the whole pass off the wrong overlay's (tiny) allocation, and (b) stamp margins/sizes
             // meant for this overlay's coordinate space onto a widget in another container - which collapsed
             // the real content once the strip became visible. Skip it; the content area positions it.
-            if (entry is StatusStrip)
+            if (IsWindowStatusStrip(entry))
             {
                 continue;
             }

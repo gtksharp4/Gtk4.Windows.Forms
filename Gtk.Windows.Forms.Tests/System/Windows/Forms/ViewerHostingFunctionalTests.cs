@@ -29,6 +29,14 @@ public class ViewerHostingFunctionalTests
         return condition();
     }
 
+    // The area a control really occupies in its container, from the GTK allocation (Control.Bounds does not follow a docked layout).
+    private static Drawing.Rectangle OnScreenIn(Control control, Control container)
+    {
+        var widget = (Gtk.Widget)control.GtkControl;
+        widget.TranslateCoordinates((Gtk.Widget)container.GtkControl, 0, 0, out var x, out var y);
+        return new Drawing.Rectangle((int)x, (int)y, widget.AllocatedWidth, widget.AllocatedHeight);
+    }
+
     [Fact]
     public void Margin_RaisesMarginChangedOnlyWhenTheValueChanges()
     {
@@ -143,6 +151,42 @@ public class ViewerHostingFunctionalTests
 
         Assert.True(converter.CanConvertFrom(typeof(string)));
         Assert.IsType<TableLayoutSettings>(converter.ConvertFromInvariantString(text));
+    }
+
+    [Fact]
+    public void Dock_FillAddedBeforeTopAndBottomStrips_LeavesTheStripsTheirEdges()
+    {
+        // The order of PdfViewerControl.Designer.cs: the fill control first, then the top tool strip and the bottom status strip.
+        var form = new Form { ClientSize = new Drawing.Size(600, 400) };
+        var host = new UserControl { Dock = DockStyle.Fill };
+        var fill = new SplitContainer { Dock = DockStyle.Fill };
+        var top = new ToolStrip();
+        top.Items.Add(new ToolStripButton { Text = "a" });
+        var bottom = new StatusStrip();
+        bottom.Items.Add(new ToolStripStatusLabel { Text = "ready" });
+        host.Controls.Add(fill);
+        host.Controls.Add(top);
+        host.Controls.Add(bottom);
+        form.Controls.Add(host);
+        try
+        {
+            form.Show();
+            PumpUntil(() => false, 600);
+
+            Assert.Equal(DockStyle.Top, top.Dock);
+            Assert.Equal(DockStyle.Bottom, bottom.Dock);
+            var topArea = OnScreenIn(top, host);
+            var bottomArea = OnScreenIn(bottom, host);
+            var fillArea = OnScreenIn(fill, host);
+            Assert.True(topArea.Y <= 1, "tool strip is not at the top: " + topArea);
+            Assert.True(bottomArea.Bottom >= host.Height - 2 && bottomArea.Height < 60, "status strip is not at the bottom: " + bottomArea + " host " + host.Size);
+            Assert.True(fillArea.Y >= topArea.Bottom - 1, "fill overlaps the tool strip: fill " + fillArea + " top " + topArea);
+            Assert.True(fillArea.Bottom <= bottomArea.Y + 1, "fill overlaps the status strip: fill " + fillArea + " bottom " + bottomArea);
+        }
+        finally
+        {
+            form.Close();
+        }
     }
 
     [Fact]

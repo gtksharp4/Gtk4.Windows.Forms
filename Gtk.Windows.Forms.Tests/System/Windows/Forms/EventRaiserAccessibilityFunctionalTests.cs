@@ -15,7 +15,7 @@ public class EventRaiserAccessibilityFunctionalTests
     [InlineData(typeof(Binding), "OnBindingComplete")]
     [InlineData(typeof(LinkLabel), "OnLinkClicked")]
     [InlineData(typeof(TabControl), "OnDrawItem")]
-    [InlineData(typeof(UserControl), "OnLoad")]
+    [InlineData(typeof(Control), "OnLoad")]
     [InlineData(typeof(LinkLabel), "OnClick")]
     [InlineData(typeof(ToolStrip), "OnClick")]
     public void Raiser_IsProtectedVirtual(Type type, string name)
