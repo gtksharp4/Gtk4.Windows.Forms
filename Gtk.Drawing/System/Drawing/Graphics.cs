@@ -770,7 +770,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
     /// </summary>
     public void DrawImage(Image image, Rectangle rect)
     {
-        DrawImageScaledCore(image, rect, 0, 0, rect.Width, rect.Height, GraphicsUnit.Pixel, null, null, IntPtr.Zero);
+        DrawImageScaledCore(image, rect, 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, null, null, IntPtr.Zero);
     }
 
     /// <summary>
@@ -874,7 +874,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
     /// </summary>
     public void DrawImage(Image image, int x, int y, Rectangle srcRect, GraphicsUnit srcUnit)
     {
-        DrawImageScaledCore(image, new Rectangle(x, y, srcRect.Width + x, srcRect.Height + y), srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, srcUnit, null, null, IntPtr.Zero);
+        DrawImageScaledCore(image, new Rectangle(x, y, srcRect.Width, srcRect.Height), srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, srcUnit, null, null, IntPtr.Zero);
     }
 
     /// <summary>
@@ -890,7 +890,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
     /// </summary>
     public void DrawImage(Image image, float x, float y)
     {
-        DrawImageScaledCore(image, new Rectangle((int)x, (int)y, image.Width, image.Height), x, y, image.Width, image.Height, GraphicsUnit.Pixel, null, null, IntPtr.Zero);
+        DrawImageScaledCore(image, new Rectangle((int)x, (int)y, image.Width, image.Height), 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, null, null, IntPtr.Zero);
     }
 
     /// <summary>
@@ -898,7 +898,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
     /// </summary>
     public void DrawImage(Image image, float x, float y, RectangleF srcRect, GraphicsUnit srcUnit)
     {
-        DrawImageScaledCore(image, new Rectangle((int)x, (int)y, image.Width, image.Height), srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, srcUnit, null, null, IntPtr.Zero);
+        DrawImageScaledCore(image, new Rectangle((int)x, (int)y, (int)srcRect.Width, (int)srcRect.Height), srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, srcUnit, null, null, IntPtr.Zero);
     }
 
     /// <summary>
@@ -906,7 +906,7 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
     /// </summary>
     public void DrawImage(Image image, float x, float y, float width, float height)
     {
-        DrawImageScaledCore(image, new Rectangle((int)x, (int)y, (int)width, (int)height), 0, 0, width, height, GraphicsUnit.Pixel, null, null, IntPtr.Zero);
+        DrawImageScaledCore(image, new Rectangle((int)x, (int)y, (int)width, (int)height), 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, null, null, IntPtr.Zero);
     }
 
     /// <summary>
@@ -1839,13 +1839,11 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
         // for a Graphics erased everything already drawn on it - breaking both the "load an image, then
         // annotate it" and the "draw in two passes" patterns. GDI+ composes onto the existing content, so
         // seed the surface from it and let the flush on Dispose publish the result.
-        var existing = image.Pixbuf;
+        var existing = image.GetCairoSurface();
         if (existing != null)
         {
             imageContext.Save();
-#pragma warning disable CS0612 // Type or member is obsolete
-            Gdk.CairoHelper.SetSourcePixbuf(imageContext, existing, 0, 0);
-#pragma warning restore CS0612 // Type or member is obsolete
+            imageContext.SetSourceSurface(existing, 0, 0);
             imageContext.Operator = Cairo.Operator.Source;
             imageContext.Paint();
             imageContext.Restore();
@@ -2862,98 +2860,119 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
         this.context.Restore();
     }
 
+    /// <summary>The Cairo filter matching <see cref="P:System.Drawing.Graphics.InterpolationMode" />.</summary>
+    private Cairo.Filter ImageFilter => InterpolationMode switch
+    {
+        InterpolationMode.NearestNeighbor or InterpolationMode.Low => Cairo.Filter.Nearest,
+        InterpolationMode.Bilinear or InterpolationMode.HighQualityBilinear => Cairo.Filter.Bilinear,
+        InterpolationMode.Bicubic or InterpolationMode.HighQualityBicubic or InterpolationMode.High => Cairo.Filter.Best,
+        _ => Cairo.Filter.Good
+    };
+
     private void DrawImageScaledCore(Image image, Rectangle destRect, float srcX, float srcY, float srcWidth, float srcHeight, GraphicsUnit srcUnit, ImageAttributes? imageAttrs, DrawImageAbort? callback, IntPtr callbackData)
     {
-        var img = new Gdk.Pixbuf(image.PixbufData);
-        if (srcWidth == 0)
-            srcWidth = img.Width;
-        if (srcHeight == 0)
-            srcHeight = img.Height;
-        if (destRect.Width == 0)
-            destRect.Width = img.Width;
-        if (destRect.Height == 0)
-            destRect.Height = img.Height;
-        using (var surface = new Cairo.ImageSurface(Cairo.Format.Argb32, destRect.Width, destRect.Height))
+        var source = image.GetCairoSurface();
+        if (source == null)
         {
-            var scaleimg = surface.ToPixbuf(0, 0, destRect.Width, destRect.Height);
+            return;
+        }
 
-            // Gdk's offsetX/offsetY position the SCALED source inside the destination, so selecting the
-            // source sub-rectangle needs -srcX*scale (passing srcX directly ignored the source rectangle
-            // and drew the wrong part of the image).
-            var scaleX = destRect.Width / srcWidth;
-            var scaleY = destRect.Height / srcHeight;
-            img.Scale(scaleimg, 0, 0, destRect.Width, destRect.Height, -srcX * scaleX, -srcY * scaleY, scaleX, scaleY, ImageInterpolation);
-            this.context.Save();
+        if (srcWidth == 0)
+            srcWidth = source.Width;
+        if (srcHeight == 0)
+            srcHeight = source.Height;
+        if (destRect.Width == 0)
+            destRect.Width = source.Width;
+        if (destRect.Height == 0)
+            destRect.Height = source.Height;
+        if (destRect.Width <= 0 || destRect.Height <= 0 || srcWidth <= 0 || srcHeight <= 0)
+        {
+            return;
+        }
+
+        // Unscaled source rectangle at an integer offset (the common 1:1 paint of a cached page): blit.
+        if (destRect.Width == srcWidth && destRect.Height == srcHeight && srcX == Math.Floor(srcX) && srcY == Math.Floor(srcY))
+        {
+            PaintImage(source, destRect.X, destRect.Y, (int)srcX, (int)srcY, destRect.Width, destRect.Height);
+            return;
+        }
+
+        this.context.Save();
+        try
+        {
             this.SetTranslateWithDifference(destRect.X, destRect.Y);
-#pragma warning disable CS0612 // Type or member is obsolete
-            Gdk.CairoHelper.SetSourcePixbuf(this.context, scaleimg, 0, 0);
-#pragma warning restore CS0612 // Type or member is obsolete
-            using (var p = this.context.GetSource())
-            {
-                if (p is Cairo.SurfacePattern pattern)
-                {
-                    if (this.CompositingQuality == CompositingQuality.HighSpeed)
-                    {
-                        pattern.Filter = Cairo.Filter.Fast;
-                    }
-
-                    else if (this.CompositingQuality == CompositingQuality.HighQuality)
-                    {
-                        pattern.Filter = Cairo.Filter.Good;
-                    }
-
-                    else
-                        pattern.Filter = Cairo.Filter.Best;
-                }
-            }
-
+            this.context.Rectangle(0, 0, destRect.Width, destRect.Height);
+            this.context.Clip();
+            this.context.Scale(destRect.Width / (double)srcWidth, destRect.Height / (double)srcHeight);
+            this.context.Translate(-srcX, -srcY);
+            this.context.SetSourceSurface(source, 0, 0);
+            // Inside the image the edge pixels extend (as Gdk's scaler did); outside it stays transparent.
+            var inside = srcX >= 0 && srcY >= 0 && srcX + srcWidth <= source.Width && srcY + srcHeight <= source.Height;
+            this.SetSourceFilter(this.ImageFilter, inside);
             this.context.Paint();
+        }
+        finally
+        {
             this.context.Restore();
         }
     }
 
     private void DrawImageUnscaledCore(Image image, int x, int y, int width, int height, bool clipped = false)
     {
-        var img = new Gdk.Pixbuf(image.PixbufData);
-        if (width == 0)
-            width = img.Width;
-        if (height == 0)
-            height = img.Height;
-        using (var surface = new Cairo.ImageSurface(Cairo.Format.Argb32, width, height))
+        var source = image.GetCairoSurface();
+        if (source == null)
         {
-            var newimg = surface.ToPixbuf(0, 0, width, height);
-            // Copy from the SOURCE origin: (x,y) is the destination position (applied below via
-            // SetTranslateWithDifference), not an offset into the source image. Using it here read a
-            // region outside the source, so nothing was drawn.
-            var copyWidth = Math.Min(width, img.Width);
-            var copyHeight = Math.Min(height, img.Height);
-            img.CopyArea(0, 0, copyWidth, copyHeight, newimg, 0, 0);
-            this.context.Save();
-            using (var p = this.context.GetSource())
-            {
-                if (p is Cairo.SurfacePattern pattern)
-                {
-                    if (this.CompositingQuality == CompositingQuality.HighSpeed)
-                    {
-                        pattern.Filter = Cairo.Filter.Fast;
-                    }
+            return;
+        }
 
-                    else if (this.CompositingQuality == CompositingQuality.HighQuality)
-                    {
-                        pattern.Filter = Cairo.Filter.Good;
-                    }
+        if (width == 0)
+            width = source.Width;
+        if (height == 0)
+            height = source.Height;
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
 
-                    else
-                        pattern.Filter = Cairo.Filter.Best;
-                }
-            }
+        // (x,y) is the destination position, not an offset into the source: the source is read from its
+        // origin and cut to width x height.
+        PaintImage(source, x, y, 0, 0, Math.Min(width, source.Width), Math.Min(height, source.Height));
+    }
 
+    /// <summary>
+    /// Paints the unscaled <paramref name="width" /> x <paramref name="height" /> block of
+    /// <paramref name="source" /> starting at (<paramref name="srcX" />, <paramref name="srcY" />) with its
+    /// top-left corner at (<paramref name="x" />, <paramref name="y" />): one clipped Cairo paint, no
+    /// temporary surface.
+    /// </summary>
+    private void PaintImage(Cairo.ImageSurface source, int x, int y, int srcX, int srcY, int width, int height)
+    {
+        this.context.Save();
+        try
+        {
             this.SetTranslateWithDifference(x, y);
-#pragma warning disable CS0612 // Type or member is obsolete
-            Gdk.CairoHelper.SetSourcePixbuf(this.context, newimg, 0, 0);
-#pragma warning restore CS0612 // Type or member is obsolete
+            this.context.Rectangle(0, 0, width, height);
+            this.context.Clip();
+            this.context.SetSourceSurface(source, -srcX, -srcY);
+            this.SetSourceFilter(this.ImageFilter, false);
             this.context.Paint();
+        }
+        finally
+        {
             this.context.Restore();
+        }
+    }
+
+    private void SetSourceFilter(Cairo.Filter filter, bool pad)
+    {
+        using var p = this.context.GetSource();
+        if (p is Cairo.SurfacePattern pattern)
+        {
+            pattern.Filter = filter;
+            if (pad)
+            {
+                pattern.Extend = Cairo.Extend.Pad;
+            }
         }
     }
 
