@@ -421,7 +421,14 @@ public class ViewerHostingFunctionalTests
         var resized = 0;
         var changed = 0;
         var leafResized = 0;
-        panel.Resize += (s, e) => resized++;
+        var leafWidthSeenByPanel = -1;
+        var panelWidthSeen = -1;
+        panel.Resize += (s, e) =>
+        {
+            resized++;
+            leafWidthSeenByPanel = leaf.Width;
+            panelWidthSeen = panel.Width;
+        };
         panel.SizeChanged += (s, e) => changed++;
         leaf.Resize += (s, e) => leafResized++;
         try
@@ -436,6 +443,7 @@ public class ViewerHostingFunctionalTests
             Assert.True(resized > baseline.resized, "Resize was not raised for the panel");
             Assert.True(changed > baseline.changed, "SizeChanged was not raised for the panel");
             Assert.True(leafResized > baseline.leafResized, "Resize was not raised for the docked child");
+            Assert.True(panelWidthSeen == leafWidthSeenByPanel, $"panel {panelWidthSeen}, leaf {leafWidthSeenByPanel}");
             var raisedAfterResize = (resized, leafResized);
 
             PumpUntil(() => false, 400);

@@ -492,7 +492,6 @@ public partial class Control
         // given it a real allocation - which is the thing layout actually needs. The overlay is found through
         // any child, hidden ones included: a container whose children are all hidden must still seed their
         // anchor baselines, or a resize before they are shown would be lost.
-        RaiseResizeIfSizeChanged();
         var children = LayoutChildren(out var hiddenChildren);
         var anchorChild = children.Count > 0 ? children[0] : AnyChildWithWidget();
         if (anchorChild?.Widget?.Parent is not Gtk.Overlay overlay)
@@ -531,6 +530,9 @@ public partial class Control
         {
             _inLayoutPass = false;
         }
+
+        // WinForms lays the children out before it raises Resize, so a handler already sees their new sizes.
+        RaiseResizeIfSizeChanged();
     }
 
     /// <summary>The first child control that has a widget, visible or not (the pass's handle on the overlay).</summary>
@@ -913,7 +915,12 @@ public partial class Control
             widget.SetSizeRequest(requestedWidth, requestedHeight);
         }
 
-        RaiseResizeIfSizeChanged();
+        // A container reports its new size once its own children are laid out (see PerformDockAnchorLayout),
+        // which GTK triggers by allocating it; only a control without children is reported here.
+        if (Controls is not { Count: > 0 })
+        {
+            RaiseResizeIfSizeChanged();
+        }
     }
 
     private Size _reportedSize;
