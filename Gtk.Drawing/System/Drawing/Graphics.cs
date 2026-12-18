@@ -2681,6 +2681,21 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
         }
     }
 
+    /// <summary>
+    /// GDI+ without smoothing puts a pen of odd width on the pixels whose centre is the coordinate, so a one-pixel line at
+    /// y = 10 is the row 10. Cairo centres the line on the coordinate itself, which would cover half of two rows, so the
+    /// stroke is shifted by half a pixel. With smoothing on, GDI+ and Cairo agree and nothing is shifted.
+    /// </summary>
+    private double PixelCentreOffset(Pen pen)
+    {
+        if (_smoothingMode is SmoothingMode.AntiAlias or SmoothingMode.HighQuality)
+        {
+            return 0;
+        }
+
+        return (long)Math.Max(1, Math.Round(pen.Width)) % 2 == 1 ? 0.5 : 0;
+    }
+
     internal void SetTranslateWithDifference(double x, double y)
     {
         this.context.Translate(diff_left + x, diff_top + y);
@@ -2984,9 +2999,10 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
             this.SetTranslateWithDifference(0, 0);
             this.SetSourcePen(pen, false);
             this.context.NewPath();
+            var offset = PixelCentreOffset(pen);
             foreach (var p in points)
             {
-                this.context.LineTo(p.X, p.Y);
+                this.context.LineTo(p.X + offset, p.Y + offset);
             }
 
             this.context.Stroke();
@@ -3309,7 +3325,8 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
         this.SetTranslateWithDifference(0, 0);
         this.SetSourcePen(pen, isfill);
         this.context.NewPath();
-        this.context.Rectangle(x, y, width, height);
+        var offset = isfill ? 0 : PixelCentreOffset(pen);
+        this.context.Rectangle(x + offset, y + offset, width, height);
         if (isfill)
             this.context.Fill();
         else
