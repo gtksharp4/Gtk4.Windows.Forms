@@ -58,6 +58,30 @@ public class ViewerHostingFunctionalTests
     }
 
     [Fact]
+    public void ControlsFind_SearchesThePanelsOfASplitContainerAndThePagesOfATabControl()
+    {
+        var form = new Form();
+        var split = new SplitContainer { Name = "split" };
+        var inPanel1 = new Button { Name = "inPanel1" };
+        var inPanel2 = new Button { Name = "inPanel2" };
+        split.Panel1.Controls.Add(inPanel1);
+        split.Panel2.Controls.Add(inPanel2);
+        var tabs = new TabControl { Name = "tabs" };
+        var page = new TabPage { Name = "page" };
+        var inPage = new Button { Name = "inPage" };
+        page.Controls.Add(inPage);
+        tabs.TabPages.Add(page);
+        split.Panel2.Controls.Add(tabs);
+        form.Controls.Add(split);
+
+        Assert.Same(inPanel1, Assert.Single(form.Controls.Find("inPanel1", true)));
+        Assert.Same(inPanel2, Assert.Single(form.Controls.Find("inPanel2", true)));
+        Assert.Same(page, Assert.Single(form.Controls.Find("page", true)));
+        Assert.Same(inPage, Assert.Single(form.Controls.Find("inPage", true)));
+        Assert.Empty(form.Controls.Find("inPage", false));
+    }
+
+    [Fact]
     public void ToolStripItemCollection_Find_MatchesTheNameAndSearchesDropDowns()
     {
         var strip = new ToolStrip();
