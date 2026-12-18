@@ -35,7 +35,8 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     private bool _encodeLikeSetter;
 
     // Premultiplied BGRA copy of the pixels for Graphics.DrawImage*; rebuilt on demand after any change.
-    private Cairo.ImageSurface? _surface;
+    private readonly object _surfaceLock = new object();
+    private SurfaceLease? _surface;
     private Pixbuf? _surfacePixbuf;
 
     private readonly byte[]? _rawData;
@@ -280,12 +281,25 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
                             type = "png";
                     }
 
-                    _PixbufData = _Pixbuf.SaveToBuffer(type);
+                    _PixbufData = ImageEncoder.Encode(_Pixbuf, type, null);
                 }
                 catch (GLib.GException ex)
                 {
-                    System.Diagnostics.GtkLogger.Debug("Pixbuf.SaveToBuffer failed in Image.PixbufData getter", ex);
-                    _PixbufData = null;
+                    System.Diagnostics.GtkLogger.Debug("Image encode failed in Image.PixbufData getter; retrying as PNG", ex);
+                    try
+                    {
+                        // The runtime may lack the saver for the preferred type (e.g. BMP): PNG always works.
+                        _PixbufData = _Pixbuf.SaveToBuffer("png");
+                    }
+                    catch (GLib.GException ex2)
+                    {
+                        System.Diagnostics.GtkLogger.Debug("PNG encode failed in Image.PixbufData getter", ex2);
+                        _PixbufData = null;
+                    }
+                }
+                finally
+                {
+                    _encodeLikeSetter = false;
                 }
             }
 
@@ -347,17 +361,21 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
 
     private void ReleaseSurface()
     {
-        _surface?.Dispose();
-        _surface = null;
-        _surfacePixbuf = null;
+        lock (_surfaceLock)
+        {
+            _surface?.Dispose();
+            _surface = null;
+            _surfacePixbuf = null;
+        }
     }
 
     /// <summary>
-    /// Returns a Cairo surface holding the current pixels (premultiplied BGRA, memory owned by Cairo), built
-    /// once and reused until the pixels change; null when the image has no pixels. Callers must not dispose
-    /// it and must not keep it past the drawing call, because an edit releases it.
+    /// Returns a lease on a Cairo surface holding the current pixels (premultiplied BGRA, memory owned by
+    /// Cairo), built once and reused until the pixels change; null when the image has no pixels. The caller
+    /// owns one reference and must dispose the lease after painting; an edit during the paint only drops the
+    /// image's own reference, so the surface stays valid for the caller.
     /// </summary>
-    internal Cairo.ImageSurface? GetCairoSurface()
+    internal SurfaceLease? GetCairoSurface()
     {
         var pixbuf = Pixbuf;
         if (pixbuf == null)
@@ -365,15 +383,44 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
             return null;
         }
 
-        if (_surface != null && ReferenceEquals(_surfacePixbuf, pixbuf))
+        lock (_surfaceLock)
         {
-            return _surface;
+            if (_surface == null || !ReferenceEquals(_surfacePixbuf, pixbuf))
+            {
+                _surface?.Dispose();
+                _surface = new SurfaceLease(CairoSurfacePixbuf.ToSurface(pixbuf));
+                _surfacePixbuf = pixbuf;
+            }
+
+            return _surface.AddRef();
+        }
+    }
+
+    /// <summary>A reference-counted Cairo surface; the surface is disposed when the last holder disposes.</summary>
+    internal sealed class SurfaceLease : IDisposable
+    {
+        private int _refs = 1;
+
+        internal SurfaceLease(Cairo.ImageSurface surface)
+        {
+            Surface = surface;
         }
 
-        ReleaseSurface();
-        _surface = CairoSurfacePixbuf.ToSurface(pixbuf);
-        _surfacePixbuf = pixbuf;
-        return _surface;
+        public Cairo.ImageSurface Surface { get; }
+
+        internal SurfaceLease AddRef()
+        {
+            Interlocked.Increment(ref _refs);
+            return this;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Decrement(ref _refs) == 0)
+            {
+                Surface.Dispose();
+            }
+        }
     }
 
     /// <summary>

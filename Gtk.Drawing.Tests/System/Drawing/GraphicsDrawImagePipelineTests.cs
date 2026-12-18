@@ -10,6 +10,7 @@ using ImageFormat = gtk::System.Drawing.Imaging.ImageFormat;
 using ImageLockMode = gtk::System.Drawing.Imaging.ImageLockMode;
 using InterpolationMode = gtk::System.Drawing.Drawing2D.InterpolationMode;
 using PixelFormat = gtk::System.Drawing.Imaging.PixelFormat;
+using RotateFlipType = gtk::System.Drawing.RotateFlipType;
 using SolidBrush = gtk::System.Drawing.SolidBrush;
 
 namespace System.Drawing;
@@ -17,8 +18,8 @@ namespace System.Drawing;
 /// <summary>
 /// Pixel-level tests of the image pipeline: <c>Graphics.DrawImage*</c> must show the current pixels of its
 /// source after <c>LockBits</c>/<c>SetPixel</c>/<c>FromImage</c> edits, scaled and unscaled, with alpha; the
-/// encoded bytes are produced lazily and still match the pixels. The benchmark is excluded from CI by its
-/// <c>Benchmark</c> category (<c>--filter "Category=Benchmark"</c> runs it).
+/// encoded bytes are produced lazily and still match the pixels. Run the suite with
+/// <c>--filter "Category!=Benchmark"</c> to skip the benchmark; <c>"Category=Benchmark"</c> runs only it.
 /// </summary>
 [Collection("NonParallelCollection")]
 public class GraphicsDrawImagePipelineTests
@@ -339,6 +340,71 @@ public class GraphicsDrawImagePipelineTests
     }
 
     [Fact]
+    public void DrawImage_RectangleF_ScalesTheWholeImageAtTheOffset()
+    {
+        using var source = new Bitmap(10, 10, PixelFormat.Format32bppArgb);
+        FillLocked(source, Color.Red);
+        using var target = Target(30, 30, Color.White);
+        using (var g = Graphics.FromImage(target))
+        {
+            g.DrawImage(source, new RectangleF(5, 5, 10, 10));
+        }
+
+        AssertNear(Color.Red, target.GetPixel(6, 6));
+        AssertNear(Color.Red, target.GetPixel(14, 14));
+        AssertNear(Color.White, target.GetPixel(2, 2));
+    }
+
+    [Fact]
+    public void DrawImage_DestPointsWithSourceRectangle_ReadsFromTheSourceOffset()
+    {
+        using var source = new Bitmap(4, 2, PixelFormat.Format32bppArgb);
+        source.SetPixel(0, 0, Color.Red);
+        source.SetPixel(1, 0, Color.Red);
+        source.SetPixel(2, 0, Color.Blue);
+        source.SetPixel(3, 0, Color.Blue);
+        source.SetPixel(0, 1, Color.Red);
+        source.SetPixel(1, 1, Color.Red);
+        source.SetPixel(2, 1, Color.Blue);
+        source.SetPixel(3, 1, Color.Blue);
+        using var target = Target(10, 10, Color.White);
+        using (var g = Graphics.FromImage(target))
+        {
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.DrawImage(source, new[] { new Point(0, 0), new Point(2, 0), new Point(0, 2) }, new Rectangle(2, 0, 2, 2), GraphicsUnit.Pixel);
+        }
+
+        AssertNear(Color.Blue, target.GetPixel(0, 0));
+        AssertNear(Color.Blue, target.GetPixel(1, 1));
+    }
+
+    [Fact]
+    public void DrawImage_AfterRotateFlip_ShowsTheRotatedPixels()
+    {
+        using var source = new Bitmap(4, 2, PixelFormat.Format32bppArgb);
+        FillLocked(source, Color.Red);
+        source.SetPixel(0, 0, Color.Blue);
+        using var target = Target(10, 10, Color.White);
+        using (var g = Graphics.FromImage(target))
+        {
+            g.DrawImage(source, 0, 0);
+        }
+
+        source.RotateFlip(RotateFlipType.Rotate90FlipNone);
+        Assert.Equal(2, source.Width);
+        using (var g = Graphics.FromImage(target))
+        {
+            g.Clear(Color.White);
+            g.DrawImage(source, 0, 0);
+        }
+
+        // Rotating 90 degrees clockwise moves the top-left pixel to the top-right.
+        AssertNear(Color.Blue, target.GetPixel(1, 0));
+        AssertNear(Color.Red, target.GetPixel(0, 0));
+        AssertNear(Color.Red, target.GetPixel(1, 3));
+    }
+
+    [Fact]
     public void FromStream_KeepsTheOriginalEncodedBytesAndRawFormat()
     {
         using var bmp = new Bitmap(6, 6, PixelFormat.Format32bppArgb);
@@ -347,7 +413,7 @@ public class GraphicsDrawImagePipelineTests
         bmp.Save(png, ImageFormat.Png);
         var original = png.ToArray();
 
-        using var loaded = Image.FromStream(new MemoryStream(original));
+        using var loaded = Image.FromStream(new MemoryStream(original))!;
         Assert.Equal(ImageFormat.Png.Guid, loaded.RawFormat.Guid);
         using (var g = Graphics.FromImage(loaded))
         using (var brush = new SolidBrush(Color.Blue))
