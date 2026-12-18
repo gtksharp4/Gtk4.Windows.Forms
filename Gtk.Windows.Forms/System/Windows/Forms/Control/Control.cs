@@ -1639,7 +1639,12 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// <summary>
     /// Gets a value indicating whether the underlying handle has been created (realized).
     /// </summary>
-    public virtual bool IsHandleCreated { get => this.Widget != null && this.Widget.Handle != IntPtr.Zero; }
+    public virtual bool IsHandleCreated
+    {
+        // A bare Control owns a widget from construction on, but WinForms reports no handle until one is created,
+        // so for those the handle counts once the widget is realized.
+        get => this.Widget != null && this.Widget.Handle != IntPtr.Zero && (_defaultPanel == null || this.Widget.IsRealized);
+    }
 
     /// <summary>
     /// Gets a value indicating whether the control is mirrored for right-to-left languages.
