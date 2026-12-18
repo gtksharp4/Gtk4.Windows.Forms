@@ -381,6 +381,36 @@ public class ViewerHostingFunctionalTests
     }
 
     [Fact]
+    public void Form_ClientSize_ResizesAShownForm()
+    {
+        var form = new Form { ClientSize = new Drawing.Size(600, 400) };
+        var panel = new Panel { Dock = DockStyle.Fill };
+        form.Controls.Add(panel);
+        try
+        {
+            form.Show();
+            PumpUntil(() => false, 800);
+            var start = form.ClientSize;
+
+            form.ClientSize = new Drawing.Size(start.Width + 200, start.Height + 100);
+            PumpUntil(() => false, 800);
+            var grown = form.ClientSize;
+            Assert.True(Math.Abs(grown.Width - (start.Width + 200)) <= 2 && Math.Abs(grown.Height - (start.Height + 100)) <= 2, $"{start} -> {grown}");
+            Assert.True(OnScreenIn(panel, form).Width >= grown.Width - 2, $"panel {OnScreenIn(panel, form)}, client {grown}");
+
+            form.ClientSize = new Drawing.Size(start.Width - 150, start.Height - 80);
+            PumpUntil(() => false, 800);
+            var shrunk = form.ClientSize;
+            Assert.True(Math.Abs(shrunk.Width - (start.Width - 150)) <= 2 && Math.Abs(shrunk.Height - (start.Height - 80)) <= 2, $"{grown} -> {shrunk}");
+            Assert.True(Math.Abs(OnScreenIn(panel, form).Width - shrunk.Width) <= 2, $"panel {OnScreenIn(panel, form)}, client {shrunk}");
+        }
+        finally
+        {
+            form.Close();
+        }
+    }
+
+    [Fact]
     public void ToolStripItemCollection_Find_MatchesTheNameAndSearchesDropDowns()
     {
         var strip = new ToolStrip();
