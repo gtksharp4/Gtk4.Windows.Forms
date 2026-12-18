@@ -253,10 +253,26 @@ public class ScrollableControl : Control, IArrangedElement, IComponent, IDisposa
         else
         {
             lay.SetSizeRequest(1, 1);
+            // The scroll area is the extent of the undocked children: a docked child takes the room it is given, so
+            // counting it would pin the container at the largest size it ever had.
+            var docked = new HashSet<IntPtr>();
+            if (Controls != null)
+            {
+                foreach (var entry in Controls)
+                {
+                    if (entry is Control { Dock: not DockStyle.None, Widget: not null } dockedChild)
+                    {
+                        docked.Add(dockedChild.Widget.Handle);
+                    }
+                }
+            }
+
             if (lay.IsRealized)
             {
                 foreach (Gtk.Widget widget in lay.GetChildrenArray())
                 {
+                    if (docked.Contains(widget.Handle))
+                        continue;
                     if (lay.Child.Handle.Equals(widget.Handle))
                     {
                         lay.WidthRequest = Math.Max(lay.WidthRequest, widget.MarginStart + widget.WidthRequest + scrolled.Allocation.Left + 20);
@@ -273,6 +289,8 @@ public class ScrollableControl : Control, IArrangedElement, IComponent, IDisposa
             {
                 foreach (Gtk.Widget widget in lay.GetChildrenArray())
                 {
+                    if (docked.Contains(widget.Handle))
+                        continue;
                     lay.WidthRequest = Math.Max(lay.WidthRequest, widget.MarginStart + widget.WidthRequest + scrolled.Allocation.Left + 20);
                     lay.HeightRequest = Math.Max(lay.HeightRequest, widget.MarginTop + widget.HeightRequest + scrolled.Allocation.Top + 20);
                 }

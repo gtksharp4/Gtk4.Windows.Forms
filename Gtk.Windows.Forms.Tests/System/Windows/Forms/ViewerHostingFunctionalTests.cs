@@ -248,6 +248,80 @@ public class ViewerHostingFunctionalTests
     }
 
     [Fact]
+    public void Dock_FillInsideASplitPanel_ShrinksWhenTheSplitterMoves()
+    {
+        var form = new Form { ClientSize = new Drawing.Size(1000, 700) };
+        var split = new SplitContainer { Dock = DockStyle.Fill };
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var page = new TabPage("page");
+        var inner = new UserControl { Dock = DockStyle.Fill };
+        var innerFill = new Panel { Dock = DockStyle.Fill };
+        inner.Controls.Add(innerFill);
+        page.Controls.Add(inner);
+        tabs.TabPages.Add(page);
+        split.Panel2.Controls.Add(tabs);
+        form.Controls.Add(split);
+        try
+        {
+            form.Show();
+            PumpUntil(() => false, 800);
+            var before = OnScreenIn(inner, form);
+
+            split.SplitterDistance = 700;
+            PumpUntil(() => false, 800);
+
+            var after = OnScreenIn(inner, form);
+            var pageArea = OnScreenIn(page, form);
+            var fillArea = OnScreenIn(innerFill, form);
+            Assert.True(after.Width < before.Width, $"the control did not shrink: {before} -> {after}");
+            Assert.True(Math.Abs(after.Width - pageArea.Width) <= 4, $"the control is {after}, its page {pageArea}");
+            Assert.True(Math.Abs(fillArea.Width - after.Width) <= 4, $"the inner control is {fillArea}, the user control {after}");
+        }
+        finally
+        {
+            form.Close();
+        }
+    }
+
+    [Fact]
+    public void UserControl_WithDockedChildren_DoesNotKeepTheSizeItsChildrenOnceHad()
+    {
+        // A viewer in the shape of PageViewer: docked scroll bars, a designed size larger than the room it is given.
+        var form = new Form { ClientSize = new Drawing.Size(1000, 700) };
+        var split = new SplitContainer { Dock = DockStyle.Fill };
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var page = new TabPage("page");
+        var viewer = new UserControl { Dock = DockStyle.Fill, Size = new Drawing.Size(845, 600) };
+        var hsb = new HScrollBar { Dock = DockStyle.Bottom, Size = new Drawing.Size(845, 17) };
+        var vsb = new VScrollBar { Dock = DockStyle.Right, Size = new Drawing.Size(17, 600) };
+        viewer.Controls.Add(vsb);
+        viewer.Controls.Add(hsb);
+        page.Controls.Add(viewer);
+        tabs.TabPages.Add(page);
+        split.Panel2.Controls.Add(tabs);
+        form.Controls.Add(split);
+        try
+        {
+            form.Show();
+            PumpUntil(() => false, 800);
+            split.SplitterDistance = 600;
+            PumpUntil(() => false, 800);
+
+            var pageArea = OnScreenIn(page, form);
+            var viewerArea = OnScreenIn(viewer, form);
+            var hsbArea = OnScreenIn(hsb, form);
+            var vsbArea = OnScreenIn(vsb, form);
+            Assert.True(Math.Abs(viewerArea.Width - pageArea.Width) <= 4, $"the viewer is {viewerArea}, its page {pageArea}");
+            Assert.True(Math.Abs(hsbArea.Width - viewerArea.Width) <= 4, $"the horizontal bar is {hsbArea}, the viewer {viewerArea}");
+            Assert.True(Math.Abs(vsbArea.Right - viewerArea.Right) <= 4, $"the vertical bar is {vsbArea}, the viewer {viewerArea}");
+        }
+        finally
+        {
+            form.Close();
+        }
+    }
+
+    [Fact]
     public void ToolStripItemCollection_Find_MatchesTheNameAndSearchesDropDowns()
     {
         var strip = new ToolStrip();
