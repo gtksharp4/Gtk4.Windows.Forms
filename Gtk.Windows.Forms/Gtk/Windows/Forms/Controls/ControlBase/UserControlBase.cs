@@ -8,6 +8,9 @@ namespace Gtk.Windows.Forms.Controls.ControlBase;
 /// <seealso cref="Gtk.Windows.Forms.Controls.ControlBase.ScrollableBoxBase" />
 public sealed class UserControlBase : ScrollableBoxBase
 {
+    /// <inheritdoc />
+    protected override bool PaintsBelowChildren => true;
+
     /// <summary>
     /// Initializes a new instance of the
     /// <see cref="Gtk.Windows.Forms.Controls.ControlBase.UserControlBase" /> class.

@@ -1,3 +1,4 @@
+extern alias gtk;
 #pragma warning disable CS0612
 
 using System.Diagnostics;
@@ -314,6 +315,39 @@ public class ViewerHostingFunctionalTests
             Assert.True(Math.Abs(viewerArea.Width - pageArea.Width) <= 4, $"the viewer is {viewerArea}, its page {pageArea}");
             Assert.True(Math.Abs(hsbArea.Width - viewerArea.Width) <= 4, $"the horizontal bar is {hsbArea}, the viewer {viewerArea}");
             Assert.True(Math.Abs(vsbArea.Right - viewerArea.Right) <= 4, $"the vertical bar is {vsbArea}, the viewer {viewerArea}");
+        }
+        finally
+        {
+            form.Close();
+        }
+    }
+
+    private sealed class WhitePaintingUserControl : UserControl
+    {
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.FillRectangle(gtk::System.Drawing.Brushes.White, 0, 0, Width, Height);
+        }
+    }
+
+    [Fact]
+    public void UserControl_Paint_DoesNotCoverItsDockedChildren()
+    {
+        var form = new Form { ClientSize = new Drawing.Size(300, 200) };
+        Gtk.Windows.Forms.Automation.UiAutomation.Initialize();
+        var viewer = new WhitePaintingUserControl { Dock = DockStyle.Fill };
+        var bar = new VScrollBar { Dock = DockStyle.Right, Width = 17, Maximum = 100, LargeChange = 10 };
+        viewer.Controls.Add(bar);
+        form.Controls.Add(viewer);
+        try
+        {
+            form.Show();
+            PumpUntil(() => false, 800);
+            using var shot = Gtk.Windows.Forms.Automation.UiCapture.Capture(form);
+            var inBar = bar.Bounds;
+            Assert.True(inBar.X >= 0 && inBar.Width > 0 && inBar.Right <= shot.Width && inBar.Y + 2 < shot.Height, $"capture {shot.Width}x{shot.Height}, bar {inBar}, form {form.ClientSize}");
+            var pixel = shot.GetPixel(inBar.X + (inBar.Width / 2), inBar.Y + 2);
+            Assert.False(pixel.R == 255 && pixel.G == 255 && pixel.B == 255, $"the scroll bar is covered by the user control paint: {pixel} at {inBar}");
         }
         finally
         {
