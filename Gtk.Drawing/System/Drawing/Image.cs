@@ -172,7 +172,7 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     {
         get;
 
-        internal set;
+        set;
     }
 
     /// <summary>
@@ -682,93 +682,32 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     /// </summary>
     public void Save(string filename, ImageCodecInfo encoder, EncoderParameters? encoderParams)
     {
-        var type = encoder.MimeType?.Trim('.').ToLower();
         if (Pixbuf == null)
         {
             return;
         }
 
-        // The Gtk4 runtime often has no gdk-pixbuf BMP saver, so write BMP ourselves; other formats go
-        // through GdkPixbuf as before.
-        if (type == "bmp")
-        {
-            System.IO.File.WriteAllBytes(filename, BmpImageCodec.Encode(Pixbuf));
-            return;
-        }
-
         // Encode to a buffer and write the file ourselves instead of Gdk.Pixbuf.Save(filename): that native
         // file saver segfaults for PNG on the macOS (Quartz/arm64) runtime, taking the whole process down with
-        // no managed exception. SaveToBuffer is the same encoder the stream overload uses and does not crash;
-        // routing the file overload through it also makes file and stream saves identical. JPEG cannot carry
-        // alpha (and the glycin saver rejects RGBA), so encode an RGB copy - matching GDI+.
-        var encodeType = type is "png" or "jpeg" or "tiff" or "ico" ? type! : "png";
-        var toEncode = encodeType == "jpeg" ? WithoutAlpha(Pixbuf) : Pixbuf;
+        // no managed exception. Routing the file overload through the same encoder as the stream overloads also
+        // makes file and stream saves identical. An unrecognised codec falls back to PNG.
+        var type = ImageCodecInfo.ResolveEncoding(encoder) ?? "png";
         try
         {
-            System.IO.File.WriteAllBytes(filename, toEncode.SaveToBuffer(encodeType));
+            System.IO.File.WriteAllBytes(filename, ImageEncoder.Encode(Pixbuf, type, encoderParams));
         }
         catch (GLib.GException ex)
         {
-            System.Diagnostics.GtkLogger.Debug($"Pixbuf.SaveToBuffer('{encodeType}') failed in Image.Save(filename)", ex);
+            System.Diagnostics.GtkLogger.Debug($"Pixbuf.SaveToBuffer('{type}') failed in Image.Save(filename)", ex);
             if (PixbufData != null)
             {
                 System.IO.File.WriteAllBytes(filename, PixbufData);
             }
         }
-        finally
-        {
-            if (!ReferenceEquals(toEncode, Pixbuf))
-            {
-                toEncode.Dispose();
-            }
-        }
     }
 
     /// <summary>
-    /// Returns <paramref name="pixbuf"/> unchanged when it has no alpha channel, otherwise a new RGB copy with
-    /// the alpha channel dropped.
-    /// </summary>
-    /// <remarks>
-    /// JPEG has no alpha. The classic gdk-pixbuf JPEG saver silently ignored it, but the glycin-based saver
-    /// (gdk-pixbuf on Ubuntu 26.04+) rejects RGBA input with "The encoder or decoder for Jpeg does not support
-    /// the color type Rgba8". Dropping alpha - rather than compositing onto a background - matches GDI+, which
-    /// also just writes the RGB channels of a 32bpp ARGB bitmap when encoding JPEG.
-    /// </remarks>
-    private static Gdk.Pixbuf WithoutAlpha(Gdk.Pixbuf pixbuf)
-    {
-        if (!pixbuf.HasAlpha)
-        {
-            return pixbuf;
-        }
-
-        var width = pixbuf.Width;
-        var height = pixbuf.Height;
-        var channels = pixbuf.NChannels;
-        var srcStride = pixbuf.Rowstride;
-        var rgb = new Gdk.Pixbuf(Gdk.Colorspace.Rgb, false, 8, width, height);
-        var dstStride = rgb.Rowstride;
-
-        // gdk-pixbuf does not pad the last row to the full rowstride, so copy row by row.
-        var srcRow = new byte[width * channels];
-        var dstRow = new byte[width * 3];
-        for (var y = 0; y < height; y++)
-        {
-            System.Runtime.InteropServices.Marshal.Copy(pixbuf.Pixels + y * srcStride, srcRow, 0, srcRow.Length);
-            for (int x = 0, s = 0, d = 0; x < width; x++, s += channels, d += 3)
-            {
-                dstRow[d] = srcRow[s];
-                dstRow[d + 1] = srcRow[s + 1];
-                dstRow[d + 2] = srcRow[s + 2];
-            }
-
-            System.Runtime.InteropServices.Marshal.Copy(dstRow, 0, rgb.Pixels + y * dstStride, dstRow.Length);
-        }
-
-        return rgb;
-    }
-
-    /// <summary>
-    /// Saves the image to the specified filename. The image format is inferred from the extension.
+    /// Saves the image to the specified stream in the given image format.
     /// </summary>
     public void Save(Stream stream, ImageFormat format)
     {
@@ -779,62 +718,57 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
             return;
         }
 
+        SaveEncoded(stream, ImageCodecInfo.ResolveEncoding(format?.FindEncoder()) ?? "png", null);
+    }
+
+    /// <summary>
+    /// Saves the image to the specified stream using the given encoder and encoder parameters (for example
+    /// <see cref="Encoder.Quality"/> for JPEG). Without a recognisable encoder the cached image data is written.
+    /// </summary>
+    public void Save(Stream stream, ImageCodecInfo? encoder, EncoderParameters? encoderParams)
+    {
+        if (stream == null)
+        {
+            return;
+        }
+
+        var type = ImageCodecInfo.ResolveEncoding(encoder);
+        if (type == null || Pixbuf == null)
+        {
+            WriteCachedData(stream);
+            return;
+        }
+
+        SaveEncoded(stream, type, encoderParams);
+    }
+
+    private void SaveEncoded(Stream stream, string type, EncoderParameters? encoderParams)
+    {
         var pixbuf = this.Pixbuf;
         if (pixbuf == null)
         {
-            Save(stream, null, null);
+            WriteCachedData(stream);
             return;
         }
 
-        var type = (format?.GetMimeType() ?? ".png").TrimStart('.');
-
-        // BMP has no gdk-pixbuf saver on the Gtk4 runtime, so SaveToBuffer("bmp") throws and the format is
-        // lost (the image would be re-encoded as PNG, and a round-trip would then report RawFormat Png). Use
-        // the managed BMP encoder instead - the same one the file overload uses - so Save(stream, Bmp)
-        // actually writes a BMP.
-        if (type == "bmp")
-        {
-            var bmpBytes = BmpImageCodec.Encode(pixbuf);
-            stream.Write(bmpBytes, 0, bmpBytes.Length);
-            return;
-        }
-
-        // gdk-pixbuf can only encode this set; anything else falls back to png.
-        if (type != "png" && type != "jpeg" && type != "tiff" && type != "ico")
-        {
-            type = "png";
-        }
-
-        // JPEG cannot carry alpha (and glycin's saver rejects RGBA outright), so encode an RGB copy.
-        var toEncode = type == "jpeg" ? WithoutAlpha(pixbuf) : pixbuf;
         try
         {
-            var bytes = toEncode.SaveToBuffer(type);
+            var bytes = ImageEncoder.Encode(pixbuf, type, encoderParams);
             stream.Write(bytes, 0, bytes.Length);
         }
         catch (GLib.GException ex)
         {
             System.Diagnostics.GtkLogger.Debug($"Pixbuf.SaveToBuffer('{type}') failed in Image.Save", ex);
-            Save(stream, null, null);
-        }
-        finally
-        {
-            if (!ReferenceEquals(toEncode, pixbuf))
-            {
-                toEncode.Dispose();
-            }
+            WriteCachedData(stream);
         }
     }
 
-    /// <summary>
-    /// Saves the image to the specified filename. The image format is inferred from the extension.
-    /// </summary>
-    public void Save(Stream stream, ImageCodecInfo? encoder, EncoderParameters? encoderParams)
+    private void WriteCachedData(Stream stream)
     {
-        if (PixbufData != null)
+        var data = PixbufData;
+        if (data != null)
         {
-            foreach (var b in PixbufData)
-                stream.WriteByte(b);
+            stream.Write(data, 0, data.Length);
         }
     }
 

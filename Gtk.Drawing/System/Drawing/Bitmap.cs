@@ -200,50 +200,45 @@ public class Bitmap : Image
     /// <see cref="T:System.ArgumentException" />, but
     /// <see cref="T:System.Drawing.Imaging.PixelFormat.Format48bppRgb" /> will not.
     /// </exception>
-    public Bitmap(int width, int height, int stride, PixelFormat format, IntPtr scan0) : this(width, height, PixelFormat.Format32bppArgb)
+    public Bitmap(int width, int height, int stride, PixelFormat format, IntPtr scan0) : this(width, height, format)
     {
+        // GDI+ wraps the caller's memory; this implementation copies it, interpreting it in the layout of 'format'.
+        if (scan0 == IntPtr.Zero || this.Pixbuf == null)
+        {
+            return;
+        }
 
+        var normalized = GdiPixelLayout.Normalize(format);
+        if (!GdiPixelLayout.IsSupported(normalized))
+        {
+            throw new ArgumentException($"The pixel format {format} is not supported with a scan0 buffer.", nameof(format));
+        }
+
+        var minimumStride = GdiPixelLayout.GetStride(width, normalized);
+        if (Math.Abs(stride) < minimumStride)
+        {
+            throw new ArgumentException("The stride is too small for the width and pixel format.", nameof(stride));
+        }
+
+        GdiPixelLayout.Import(this.Pixbuf, new Rectangle(0, 0, width, height), normalized, this.Palette, scan0, stride);
+        InvalidatePixbufDataCache();
     }
 
-    /// <summary>
-    /// Initializes a new instance of the
-    /// <see cref="T:System.Drawing.Bitmap" /> class with the specified size and format.
-    /// </summary>
-    /// <param name="width">
-    /// The width, in pixels, of the new
-    /// <see cref="T:System.Drawing.Bitmap" />.
-    /// </param>
-    /// <param name="height">
-    /// The height, in pixels, of the new
-    /// <see cref="T:System.Drawing.Bitmap" />.
-    /// </param>
-    /// <param name="format">
-    /// The pixel format for the new
-    /// <see cref="T:System.Drawing.Bitmap" />. This must specify a value that begins with
-    /// <c>
-    /// Format
-    /// </c>.
-    /// </param>
-    /// <exception cref="T:System.ArgumentException">
-    /// A
-    /// <see cref="T:System.Drawing.Imaging.PixelFormat" /> value is specified whose name does not start with Format. For example, specifying
-    /// <see cref="T:System.Drawing.Imaging.PixelFormat.Gdi" /> will cause an
-    /// <see cref="T:System.ArgumentException" />, but
-    /// <see cref="T:System.Drawing.Imaging.PixelFormat.Format48bppRgb" /> will not.
-    /// </exception>
     public Bitmap(int width, int height, PixelFormat format)
     {
         this.Width = width;
         this.Height = height;
         this.PixelFormat = format;
+        this.Palette = GdiPixelLayout.CreateDefaultPalette(format);
 
-        // Allocate a real, writable pixel buffer (fully transparent) so GetPixel/SetPixel and Save operate
-        // on actual pixels rather than an empty image. Invalid (non-positive) dimensions are left without a
+        // Allocate a real, writable pixel buffer so GetPixel/SetPixel and Save operate on actual pixels rather
+        // than an empty image. As in GDI+, formats with alpha start fully transparent and the others opaque
+        // black (index 0 of the default palette is black). Invalid (non-positive) dimensions are left without a
         // pixbuf so that consumers such as Graphics.FromImage still reject them.
         if (width > 0 && height > 0)
         {
             var pixbuf = new Gdk.Pixbuf(Gdk.Colorspace.Rgb, true, 8, width, height);
-            pixbuf.Fill(0x00000000u);
+            pixbuf.Fill(format == PixelFormat.Undefined || GdiPixelLayout.HasAlpha(format) ? 0x00000000u : 0x000000FFu);
             this.Pixbuf = pixbuf;
         }
     }
@@ -641,8 +636,6 @@ public class Bitmap : Image
     /// </exception>
     public BitmapData LockBits(Rectangle rect, ImageLockMode flags, PixelFormat format, BitmapData bitmapData)
     {
-        // Was returning an unpopulated BitmapData (all zeroes). Describe the real pixel buffer so callers
-        // can read/write it, pointing Scan0 at the requested rectangle's first pixel.
         bitmapData ??= new BitmapData();
 
         var pixbuf = this.Pixbuf;
@@ -655,26 +648,78 @@ public class Bitmap : Image
         var y = Math.Max(0, Math.Min(rect.Y, pixbuf.Height));
         var width = rect.Width <= 0 ? pixbuf.Width - x : Math.Min(rect.Width, pixbuf.Width - x);
         var height = rect.Height <= 0 ? pixbuf.Height - y : Math.Min(rect.Height, pixbuf.Height - y);
+        width = Math.Max(0, width);
+        height = Math.Max(0, height);
 
-        bitmapData.Width = Math.Max(0, width);
-        bitmapData.Height = Math.Max(0, height);
-        bitmapData.Stride = pixbuf.Rowstride;
-        bitmapData.PixelFormat = format;
-        bitmapData.Scan0 = IntPtr.Add(pixbuf.Pixels, (y * pixbuf.Rowstride) + (x * pixbuf.NChannels));
+        // Undefined (the format of an image loaded from a file) is exposed as 32bpp ARGB. Other formats than
+        // the ones below are not converted; fail loudly instead of handing out a buffer in the wrong layout.
+        var layout = GdiPixelLayout.Normalize(format == PixelFormat.Undefined ? this.PixelFormat : format);
+        if (!GdiPixelLayout.IsSupported(layout))
+        {
+            throw new ArgumentException($"LockBits does not support the pixel format {format}.", nameof(format));
+        }
+
+        var region = new Rectangle(x, y, width, height);
+        var userBuffer = (flags & ImageLockMode.UserInputBuffer) != 0 && bitmapData.Scan0 != IntPtr.Zero;
+        var stride = userBuffer && bitmapData.Stride != 0 ? bitmapData.Stride : GdiPixelLayout.GetStride(width, layout);
+        var scan0 = userBuffer ? bitmapData.Scan0 : Marshal.AllocHGlobal(Math.Max(1, Math.Abs(stride) * height));
+
+        try
+        {
+            GdiPixelLayout.Export(pixbuf, region, layout, this.Palette, scan0, stride);
+        }
+        catch
+        {
+            if (!userBuffer)
+            {
+                Marshal.FreeHGlobal(scan0);
+            }
+
+            throw;
+        }
+
+        bitmapData.Width = width;
+        bitmapData.Height = height;
+        bitmapData.Stride = stride;
+        bitmapData.PixelFormat = layout;
+        bitmapData.Scan0 = scan0;
+        s_locks.Remove(bitmapData);
+        s_locks.Add(bitmapData, new LockState(region, flags, layout, this.Palette, scan0, stride, ownsBuffer: !userBuffer));
         return bitmapData;
     }
 
-    /// <summary>
-    /// Makes the default transparent color transparent for this
-    /// <see cref="T:System.Drawing.Bitmap" />.
-    /// </summary>
-    /// <exception cref="T:System.InvalidOperationException">
-    /// The image format of the
-    /// <see cref="T:System.Drawing.Bitmap" /> is an icon format.
-    /// </exception>
-    /// <exception cref="T:System.Exception">
-    /// The operation failed.
-    /// </exception>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BitmapData, LockState> s_locks =
+        new System.Runtime.CompilerServices.ConditionalWeakTable<BitmapData, LockState>();
+
+    /// <summary>The pixels handed out by one LockBits call, kept until the matching UnlockBits.</summary>
+    private sealed class LockState
+    {
+        internal LockState(Rectangle region, ImageLockMode mode, PixelFormat format, ColorPalette? palette, IntPtr scan0, int stride, bool ownsBuffer)
+        {
+            Region = region;
+            Mode = mode;
+            Format = format;
+            Palette = palette;
+            Scan0 = scan0;
+            Stride = stride;
+            OwnsBuffer = ownsBuffer;
+        }
+
+        internal Rectangle Region { get; }
+
+        internal ImageLockMode Mode { get; }
+
+        internal PixelFormat Format { get; }
+
+        internal ColorPalette? Palette { get; }
+
+        internal IntPtr Scan0 { get; }
+
+        internal int Stride { get; }
+
+        internal bool OwnsBuffer { get; }
+    }
+
     public void MakeTransparent()
     {
         var pixel = s_defaultTransparentColor;
@@ -805,8 +850,31 @@ public class Bitmap : Image
     /// </exception>
     public void UnlockBits(BitmapData bitmapdata)
     {
-        // The caller may have written through Scan0, so drop the cached encoding.
-        InvalidatePixbufDataCache();
+        if (bitmapdata == null || !s_locks.TryGetValue(bitmapdata, out var state))
+        {
+            // Not locked through this implementation: the caller may still have written, so drop the cache.
+            InvalidatePixbufDataCache();
+            return;
+        }
+
+        s_locks.Remove(bitmapdata);
+        try
+        {
+            var pixbuf = this.Pixbuf;
+            if ((state.Mode & ImageLockMode.WriteOnly) != 0 && pixbuf != null && state.Region.Width > 0 && state.Region.Height > 0)
+            {
+                GdiPixelLayout.Import(pixbuf, state.Region, state.Format, state.Palette, state.Scan0, state.Stride);
+            }
+        }
+        finally
+        {
+            if (state.OwnsBuffer)
+            {
+                Marshal.FreeHGlobal(state.Scan0);
+            }
+
+            InvalidatePixbufDataCache();
+        }
     }
 
     private static Stream GetResourceStream(Type type, string resource)

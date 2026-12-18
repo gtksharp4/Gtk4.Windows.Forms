@@ -251,9 +251,7 @@ public sealed class ImageCodecInfo
     /// </returns>
     public static ImageCodecInfo[] GetImageDecoders()
     {
-
-        return ConvertFromMemory(IntPtr.Zero, 1);
-
+        return CreateCodecs(ImageCodecFlags.Decoder);
     }
 
     /// <summary>
@@ -267,15 +265,98 @@ public sealed class ImageCodecInfo
     /// </returns>
     public static ImageCodecInfo[] GetImageEncoders()
     {
-
-        return ConvertFromMemory(IntPtr.Zero, 1);
-
+        return CreateCodecs(ImageCodecFlags.Encoder);
     }
 
-    private static ImageCodecInfo[] ConvertFromMemory(IntPtr memoryStart, int numCodecs)
+    // GDI+ identity of the built-in codecs: codec CLSID, image format GUID, names, extensions and MIME type.
+    // ICO is listed as an encoder as well (GDI+ only decodes it): this implementation can write icons.
+    private static readonly (string Clsid, ImageFormat Format, string Name, string Description, string Extensions, string Mime, string Type)[] s_codecs =
     {
-        var array = new ImageCodecInfo[numCodecs];
+        ("557cf400-1a04-11d3-9a73-0000f81ef32e", ImageFormat.Bmp, "Built-in BMP Codec", "BMP", "*.BMP;*.DIB;*.RLE", "image/bmp", "bmp"),
+        ("557cf401-1a04-11d3-9a73-0000f81ef32e", ImageFormat.Jpeg, "Built-in JPEG Codec", "JPEG", "*.JPG;*.JPEG;*.JPE;*.JFIF", "image/jpeg", "jpeg"),
+        ("557cf402-1a04-11d3-9a73-0000f81ef32e", ImageFormat.Gif, "Built-in GIF Codec", "GIF", "*.GIF", "image/gif", "gif"),
+        ("557cf405-1a04-11d3-9a73-0000f81ef32e", ImageFormat.Tiff, "Built-in TIFF Codec", "TIFF", "*.TIF;*.TIFF", "image/tiff", "tiff"),
+        ("557cf406-1a04-11d3-9a73-0000f81ef32e", ImageFormat.Png, "Built-in PNG Codec", "PNG", "*.PNG", "image/png", "png"),
+        ("557cf407-1a04-11d3-9a73-0000f81ef32e", ImageFormat.Icon, "Built-in ICO Codec", "ICO", "*.ICO", "image/x-icon", "ico"),
+    };
 
-        return array;
+    private static ImageCodecInfo[] CreateCodecs(ImageCodecFlags direction)
+    {
+        var codecs = new ImageCodecInfo[s_codecs.Length];
+        for (var i = 0; i < codecs.Length; i++)
+        {
+            var c = s_codecs[i];
+            codecs[i] = new ImageCodecInfo
+            {
+                Clsid = new Guid(c.Clsid),
+                FormatID = c.Format.Guid,
+                CodecName = c.Name,
+                FormatDescription = c.Description,
+                FilenameExtension = c.Extensions,
+                MimeType = c.Mime,
+                DllName = null,
+                Flags = direction | ImageCodecFlags.SupportBitmap | ImageCodecFlags.Builtin,
+                Version = 1,
+            };
+        }
+
+        return codecs;
+    }
+
+    /// <summary>
+    /// Resolves which encoding a codec stands for: <c>bmp</c>, <c>jpeg</c>, <c>png</c>, <c>gif</c>, <c>tiff</c> or
+    /// <c>ico</c>. The format GUID wins, then the MIME type (either <c>image/png</c> or the <c>.png</c> form
+    /// <see cref="ImageFormat.FindEncoder"/> produces), then the first filename extension. Returns null when unknown.
+    /// </summary>
+    internal static string? ResolveEncoding(ImageCodecInfo? codec)
+    {
+        if (codec == null)
+        {
+            return null;
+        }
+
+        foreach (var c in s_codecs)
+        {
+            if (codec.FormatID == c.Format.Guid || (codec.FormatID == ImageFormat.MemoryBmp.Guid && c.Type == "bmp"))
+            {
+                return c.Type;
+            }
+        }
+
+        var token = codec.MimeType?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(token))
+        {
+            token = codec.FilenameExtension?.Split(';')[0].Trim().ToLowerInvariant();
+        }
+
+        if (string.IsNullOrEmpty(token))
+        {
+            return null;
+        }
+
+        token = token!.StartsWith("image/", StringComparison.Ordinal) ? token.Substring(6) : token.TrimStart('*', '.');
+        switch (token)
+        {
+            case "bmp":
+            case "dib":
+                return "bmp";
+            case "jpeg":
+            case "jpg":
+                return "jpeg";
+            case "png":
+                return "png";
+            case "gif":
+                return "gif";
+            case "tiff":
+            case "tif":
+                return "tiff";
+            case "ico":
+            case "icon":
+            case "x-icon":
+            case "vnd.microsoft.icon":
+                return "ico";
+            default:
+                return null;
+        }
     }
 }
