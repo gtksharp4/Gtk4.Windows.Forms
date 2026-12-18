@@ -61,6 +61,26 @@ public partial class TreeView : ScrollableControl
     public virtual event TreeViewCancelEventHandler? BeforeSelect;
 
     /// <summary>
+    /// Occurs before a node is expanded. Setting <see cref="CancelEventArgs.Cancel" /> keeps it collapsed;
+    /// children added to the node by a handler are shown by the expansion (lazy loading).
+    /// </summary>
+    public virtual event TreeViewCancelEventHandler? BeforeExpand;
+
+    /// <summary>
+    /// Occurs before a node is collapsed. Setting <see cref="CancelEventArgs.Cancel" /> keeps it expanded.
+    /// </summary>
+    public virtual event TreeViewCancelEventHandler? BeforeCollapse;
+
+    /// <summary>
+    /// Occurs when the user presses a mouse button over a node.
+    /// </summary>
+    /// <remarks>
+    /// Deviation from WinForms, which raises it on mouse release: GTK's tree view claims the pointer
+    /// sequence on press, which cancels any gesture added next to it, so the event is raised on press.
+    /// </remarks>
+    public virtual event TreeNodeMouseClickEventHandler? NodeMouseClick;
+
+    /// <summary>
     /// Initializes a new instance of the
     /// <see cref="T:System.Windows.Forms.TreeView" /> class.
     /// </summary>
@@ -78,6 +98,12 @@ public partial class TreeView : ScrollableControl
         self.TreeView.Selection.Changed += Selection_Changed;
         self.TreeView.RowCollapsed += TreeView_RowCollapsed;
         self.TreeView.RowExpanded += TreeView_RowExpanded;
+        self.TreeView.TestExpandRow += TreeView_TestExpandRow;
+        self.TreeView.TestCollapseRow += TreeView_TestCollapseRow;
+        var nodeClick = new Gtk.GestureClick { Button = 0, PropagationPhase = Gtk.PropagationPhase.Capture };
+        nodeClick.Pressed += (o, a) =>
+            HandleNodeMouseClick(MapButton(nodeClick.CurrentButton), a.NPress, (int)a.X, (int)a.Y);
+        self.TreeView.AddController(nodeClick);
         this.BorderStyle = BorderStyle.Fixed3D;
 
         var column = new Gtk.TreeViewColumn
@@ -668,6 +694,74 @@ public partial class TreeView : ScrollableControl
                 }
             }
         }
+    }
+
+    /// <summary>Raises the <see cref="BeforeExpand" /> event.</summary>
+    protected virtual void OnBeforeExpand(TreeViewCancelEventArgs e) => BeforeExpand?.Invoke(this, e);
+
+    /// <summary>Raises the <see cref="BeforeCollapse" /> event.</summary>
+    protected virtual void OnBeforeCollapse(TreeViewCancelEventArgs e) => BeforeCollapse?.Invoke(this, e);
+
+    /// <summary>Raises the <see cref="NodeMouseClick" /> event.</summary>
+    protected virtual void OnNodeMouseClick(TreeNodeMouseClickEventArgs e) => NodeMouseClick?.Invoke(this, e);
+
+    private static MouseButtons MapButton(uint button) => button switch
+    {
+        1 => MouseButtons.Left,
+        2 => MouseButtons.Middle,
+        3 => MouseButtons.Right,
+        _ => MouseButtons.None,
+    };
+
+    private TreeNode? NodeAtPath(TreePath path)
+    {
+        TreeNode? result = null;
+        if (_store.GetIter(out var iter, path))
+        {
+            GetNodeChild(root, iter, ref result);
+        }
+
+        return result;
+    }
+
+    internal void HandleNodeMouseClick(MouseButtons button, int clicks, int x, int y)
+    {
+        if (NodeMouseClick == null)
+        {
+            return;
+        }
+
+        if (self.TreeView.GetPathAtPos(x, y, out var path, out _, out _, out _) && path != null
+            && NodeAtPath(path) is { } node)
+        {
+            OnNodeMouseClick(new TreeNodeMouseClickEventArgs(node, button, clicks, x, y));
+        }
+    }
+
+    // GTK asks "may this row expand?" before it does; returning true blocks it. A handler that adds the
+    // children is the standard lazy-loading pattern, and GTK shows what was added once the row opens.
+    private void TreeView_TestExpandRow(object o, TestExpandRowArgs args)
+    {
+        if (BeforeExpand == null || NodeAtPath(args.Path) is not { } node)
+        {
+            return;
+        }
+
+        var e = new TreeViewCancelEventArgs(node, false, TreeViewAction.Expand);
+        OnBeforeExpand(e);
+        args.RetVal = e.Cancel;
+    }
+
+    private void TreeView_TestCollapseRow(object o, TestCollapseRowArgs args)
+    {
+        if (BeforeCollapse == null || NodeAtPath(args.Path) is not { } node)
+        {
+            return;
+        }
+
+        var e = new TreeViewCancelEventArgs(node, false, TreeViewAction.Collapse);
+        OnBeforeCollapse(e);
+        args.RetVal = e.Cancel;
     }
 
     private void TreeView_RowCollapsed(object o, RowCollapsedArgs args)
