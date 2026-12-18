@@ -492,6 +492,7 @@ public partial class Control
         // given it a real allocation - which is the thing layout actually needs. The overlay is found through
         // any child, hidden ones included: a container whose children are all hidden must still seed their
         // anchor baselines, or a resize before they are shown would be lost.
+        RaiseResizeIfSizeChanged();
         var children = LayoutChildren(out var hiddenChildren);
         var anchorChild = children.Count > 0 ? children[0] : AnyChildWithWidget();
         if (anchorChild?.Widget?.Parent is not Gtk.Overlay overlay)
@@ -911,5 +912,39 @@ public partial class Control
         {
             widget.SetSizeRequest(requestedWidth, requestedHeight);
         }
+
+        RaiseResizeIfSizeChanged();
+    }
+
+    private Size _reportedSize;
+
+    private bool _reportedSizeKnown;
+
+    /// <summary>
+    /// Raises <c>Resize</c>, <c>SizeChanged</c> and <c>ClientSizeChanged</c> when the control's size differs
+    /// from the one last reported. GTK has no per-widget size signal, so the layout pass - which is what
+    /// resizes docked and anchored children, and runs again whenever a container is re-allocated - is the
+    /// place that notices. The first size seen is only recorded, as it is the starting point, not a change.
+    /// </summary>
+    internal void RaiseResizeIfSizeChanged()
+    {
+        var current = new Size(Width, Height);
+        if (!_reportedSizeKnown)
+        {
+            _reportedSize = current;
+            _reportedSizeKnown = true;
+
+            return;
+        }
+
+        if (current == _reportedSize)
+        {
+            return;
+        }
+
+        _reportedSize = current;
+        OnResize(EventArgs.Empty);
+        OnSizeChanged(EventArgs.Empty);
+        OnClientSizeChanged(EventArgs.Empty);
     }
 }

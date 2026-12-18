@@ -411,6 +411,43 @@ public class ViewerHostingFunctionalTests
     }
 
     [Fact]
+    public void Resize_IsRaisedWhenTheLayoutChangesTheSizeOfAControl()
+    {
+        var form = new Form { ClientSize = new Drawing.Size(600, 400) };
+        var panel = new Panel { Dock = DockStyle.Fill };
+        var leaf = new Button { Dock = DockStyle.Top, Height = 30 };
+        panel.Controls.Add(leaf);
+        form.Controls.Add(panel);
+        var resized = 0;
+        var changed = 0;
+        var leafResized = 0;
+        panel.Resize += (s, e) => resized++;
+        panel.SizeChanged += (s, e) => changed++;
+        leaf.Resize += (s, e) => leafResized++;
+        try
+        {
+            form.Show();
+            PumpUntil(() => false, 800);
+            var baseline = (resized, changed, leafResized);
+
+            form.ClientSize = new Drawing.Size(800, 500);
+            PumpUntil(() => false, 800);
+
+            Assert.True(resized > baseline.resized, "Resize was not raised for the panel");
+            Assert.True(changed > baseline.changed, "SizeChanged was not raised for the panel");
+            Assert.True(leafResized > baseline.leafResized, "Resize was not raised for the docked child");
+            var raisedAfterResize = (resized, leafResized);
+
+            PumpUntil(() => false, 400);
+            Assert.Equal(raisedAfterResize, (resized, leafResized));
+        }
+        finally
+        {
+            form.Close();
+        }
+    }
+
+    [Fact]
     public void ToolStripItemCollection_Find_MatchesTheNameAndSearchesDropDowns()
     {
         var strip = new ToolStrip();
