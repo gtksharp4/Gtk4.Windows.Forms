@@ -118,7 +118,7 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
             {
                 try
                 {
-                    Pixbuf = new Gdk.Pixbuf(value);
+                    Pixbuf = global::System.IO.File.Exists(value) ? PixbufDecoder.TryLoad(global::System.IO.File.ReadAllBytes(value)) : null;
                 }
                 catch (GLib.GException ex)
                 {
@@ -214,21 +214,12 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
         {
             if (_Pixbuf == null && _PixbufData != null)
             {
-                try
+                // BMP/ICO data is decoded managed (the Gtk4 runtime may lack those loaders).
+                _Pixbuf = PixbufDecoder.TryLoad(_PixbufData);
+                if (_Pixbuf == null)
                 {
-                    _Pixbuf = new Gdk.Pixbuf(_PixbufData);
-                }
-                catch (GLib.GException ex)
-                {
-                    // The Gtk4 runtime may lack the ICO loader; fall back to the managed .ico/.cur decoder so
-                    // icon-format images still display (e.g. menu-item icons).
-                    System.Diagnostics.GtkLogger.Debug("Failed to create Pixbuf from PixbufData; trying the managed ICO/BMP decoders.", ex);
-                    _Pixbuf = IcoImageDecoder.TryDecode(_PixbufData) ?? BmpImageCodec.TryDecode(_PixbufData);
-                    if (_Pixbuf == null)
-                    {
-                        // Neither loader could read it; clear the data to avoid repeated failures.
-                        _PixbufData = null;
-                    }
+                    // No loader could read it; clear the data to avoid repeated failures.
+                    _PixbufData = null;
                 }
             }
 

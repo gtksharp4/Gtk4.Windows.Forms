@@ -4307,7 +4307,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
                 {
                     if (!Directory.Exists(imgdir))
                         Directory.CreateDirectory(imgdir);
-                    using var imagepixbuf = new Gdk.Pixbuf(this._image.PixbufData);
+                    var imagepixbuf = this._image.Pixbuf!;
                     // Encode via SaveToBuffer + managed write, not Gdk.Pixbuf.Save(filename): the native PNG
                     // file saver segfaults on the macOS Quartz/arm64 runtime (same cause as Image.Save).
                     File.WriteAllBytes(imguri, imagepixbuf.SaveToBuffer("png"));
@@ -4362,7 +4362,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
                     var bgimguri = $"{imgdir}/{widget.Name}_bgimage.png";
                     if (!File.Exists(bgimguri))
                     {
-                        var bgpixbuf = new Gdk.Pixbuf(this._backgroundImage.PixbufData);
+                        var bgpixbuf = this._backgroundImage.Pixbuf!;
                         bgpixbuf.Savev(bgimguri, "png", new string[] { }, new string[] { });
                     }
                     style.AppendFormat(",url(\"{0}\") repeat", ToCssUri(bgimguri));
@@ -4373,7 +4373,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
             }
             else if (this._backgroundImage != null && this._backgroundImage.PixbufData != null)
             {
-                var bgpixbuf = new Gdk.Pixbuf(this._backgroundImage.PixbufData);
+                var bgpixbuf = this._backgroundImage.Pixbuf!;
                 var bgimgdir = Path.Combine("Resources", widget.Name).Replace("\\", "/");
                 var bgimguri = $"{bgimgdir}/{widget.Name}_bgimage.png";
                 if (!File.Exists(bgimguri))

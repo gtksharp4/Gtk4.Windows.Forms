@@ -52,7 +52,7 @@ public class Bitmap : Image
         this.PixbufData = bytes;
         try
         {
-            this.Pixbuf = new Gdk.Pixbuf(filename);
+            this.Pixbuf = PixbufDecoder.TryLoad(bytes);
         }
         catch (GLib.GException ex)
         {

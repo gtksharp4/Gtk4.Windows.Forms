@@ -397,7 +397,7 @@ public partial class Form : ContainerControl, IWin32Window
             return null;
         }
 
-        return icon.Pixbuf ?? (icon.PixbufData != null ? new Gdk.Pixbuf(icon.PixbufData) : null);
+        return icon.Pixbuf;
     }
 
     /// <summary>

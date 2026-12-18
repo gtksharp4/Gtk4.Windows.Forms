@@ -10,6 +10,28 @@ namespace Gtk.Windows.Forms.Utility;
 public class ImageUtility
 {
     /// <summary>
+    /// Returns the decoded pixbuf of <paramref name="image" /> (BMP and ICO images included). Never decode
+    /// <c>PixbufData</c> directly: the Windows GtkSharp4 runtime has no BMP loader, and a failed native load inside a
+    /// GLib callback kills the process.
+    /// </summary>
+    internal static Gdk.Pixbuf? ToPixbuf(System.Drawing.Image? image) => image?.Pixbuf;
+
+    /// <summary>Returns a copy of the image scaled to fit <paramref name="width" /> x <paramref name="height" />, keeping the aspect ratio.</summary>
+    internal static Gdk.Pixbuf? ScaleToFit(System.Drawing.Image? image, int width, int height)
+    {
+        var source = image?.Pixbuf;
+        if (source == null || width <= 0 || height <= 0 || source.Width <= 0 || source.Height <= 0)
+        {
+            return null;
+        }
+
+        var scale = Math.Min((double)width / source.Width, (double)height / source.Height);
+        var w = Math.Max(1, (int)Math.Round(source.Width * scale));
+        var h = Math.Max(1, (int)Math.Round(source.Height * scale));
+        return source.ScaleSimple(w, h, Gdk.InterpType.Bilinear);
+    }
+
+    /// <summary>
     /// Draws the background image.
     /// </summary>
     /// <param name="ctx">
@@ -116,7 +138,7 @@ public class ImageUtility
     {
         if (imagebytes != null)
         {
-            var pix = new Gdk.Pixbuf(imagebytes);
+            var pix = PixbufDecoder.TryLoad(imagebytes) ?? throw new ArgumentException("The image data could not be decoded.", nameof(imagebytes));
             if (width > 0 && height > 0)
             {
                 using (var surface = new Cairo.ImageSurface(Cairo.Format.ARGB32, width, height))
@@ -204,7 +226,7 @@ public class ImageUtility
     /// </param>
     public static void ScaleImageByImageLayout(byte[] srcImageBytes, int width, int height, out Gdk.Pixbuf destImage, ImageLayout layoutMode)
     {
-        var srcPixbuf = new Gdk.Pixbuf(srcImageBytes);
+        var srcPixbuf = PixbufDecoder.TryLoad(srcImageBytes) ?? throw new ArgumentException("The image data could not be decoded.", nameof(srcImageBytes));
         ScaleImageByImageLayout(srcPixbuf, width, height, out destImage, layoutMode);
     }
 
@@ -300,7 +322,7 @@ public class ImageUtility
     /// </param>
     public static void ScaleImageByPictureBoxSizeMode(byte[] srcImageBytes, int width, int height, out Gdk.Pixbuf destImage, PictureBoxSizeMode sizeMode)
     {
-        var srcPixbuf = new Gdk.Pixbuf(srcImageBytes);
+        var srcPixbuf = PixbufDecoder.TryLoad(srcImageBytes) ?? throw new ArgumentException("The image data could not be decoded.", nameof(srcImageBytes));
         ScaleImageByPictureBoxSizeMode(srcPixbuf, width, height, out destImage, sizeMode);
 
     }

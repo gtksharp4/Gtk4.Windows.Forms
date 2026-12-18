@@ -158,7 +158,7 @@ public class ToolStripLabel : ToolStripItem
             {
                 if (self.Parent is ToolStripBase toolbar)
                 {
-                    self.Image = new Gdk.Pixbuf(this.Image.PixbufData, toolbar.ImageScalingSize.Width, toolbar.ImageScalingSize.Height);
+                    self.Image = Gtk.Windows.Forms.Utility.ImageUtility.ScaleToFit(this.Image, toolbar.ImageScalingSize.Width, toolbar.ImageScalingSize.Height);
                 }
             }
         }
@@ -168,7 +168,7 @@ public class ToolStripLabel : ToolStripItem
             {
                 if (self.Parent is ToolStripBase toolbar)
                 {
-                    self.Image = new Gdk.Pixbuf(this.Image.PixbufData, toolbar.ImageScalingSize.Width, toolbar.ImageScalingSize.Height);
+                    self.Image = Gtk.Windows.Forms.Utility.ImageUtility.ScaleToFit(this.Image, toolbar.ImageScalingSize.Width, toolbar.ImageScalingSize.Height);
                 }
             }
         }

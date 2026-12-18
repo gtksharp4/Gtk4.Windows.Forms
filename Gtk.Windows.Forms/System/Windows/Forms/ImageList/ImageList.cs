@@ -481,7 +481,7 @@ public sealed partial class ImageList : Component//, IHandle<HIMAGELIST>
     {
         ownsBitmap = false;
         var bitmp = original._image as Bitmap;
-        var pixbuf = new Gdk.Pixbuf(bitmp?.PixbufData);
+        var pixbuf = bitmp?.Pixbuf ?? throw new InvalidOperationException("The image list entry has no image data.");
         var w = Math.Max(16, Math.Min(ImageSize.Width, 200));
         var h = Math.Max(16, Math.Min(ImageSize.Height, 200));
         var newpixbuf = pixbuf.ScaleSimple(w, h, Gdk.InterpType.Bilinear);
@@ -517,7 +517,7 @@ public sealed partial class ImageList : Component//, IHandle<HIMAGELIST>
 
     private Bitmap ScaleSimpleBitmap(Image bitmp)
     {
-        var pixbuf = new Gdk.Pixbuf(bitmp.PixbufData);
+        var pixbuf = bitmp.Pixbuf ?? throw new InvalidOperationException("The image has no image data.");
         var w = Math.Max(16, Math.Min(ImageSize.Width, 200));
         var h = Math.Max(16, Math.Min(ImageSize.Height, 200));
         var newpixbuf = pixbuf.ScaleSimple(w, h, Gdk.InterpType.Bilinear);

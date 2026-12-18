@@ -311,7 +311,7 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
             {
                 try
                 {
-                    _Pixbuf = new Gdk.Pixbuf(_PixbufData);
+                    _Pixbuf = PixbufDecoder.TryLoad(_PixbufData);
                 }
                 catch (Exception ex)
                 {
@@ -370,7 +370,7 @@ public sealed class Icon : MarshalByRefObject, ICloneable, IDisposable, ISeriali
 
             try
             {
-                _Pixbuf = new Gdk.Pixbuf(value);
+                _Pixbuf = PixbufDecoder.TryLoad(value);
             }
             catch (Exception ex)
             {

@@ -251,7 +251,7 @@ public abstract class ToolStripDropDownItem : ToolStripItem
             if (this.Image?.Pixbuf != null)
             {
                 var px = self.AllocatedHeight > 0 ? Math.Max(16, self.AllocatedHeight - (self.MarginTop * 2)) : 20;
-                self.Image = new Gdk.Pixbuf(this.Image.PixbufData, px, px);
+                self.Image = Gtk.Windows.Forms.Utility.ImageUtility.ScaleToFit(this.Image, px, px);
             }
         }
     }
