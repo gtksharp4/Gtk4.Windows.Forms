@@ -47,11 +47,6 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
 
     private int _width;
 
-    static Image()
-    {
-        Application.Init();
-    }
-
     internal Image(byte[]? pixbuf)
     {
         PixbufData = pixbuf;
