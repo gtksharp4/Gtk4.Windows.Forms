@@ -142,6 +142,41 @@ public class ImageSaveCodecTests
         Assert.Equal(16, back.Height);
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(5)]
+    [InlineData(200)]
+    public void SaveStream_Gif_RoundTripsImagesWithFewColoursExactly(int colours)
+    {
+        // 128x64 = 8192 pseudo-random pixels: enough to fill and reset the 4096-entry LZW dictionary.
+        using var bmp = new Bitmap(128, 64, PixelFormat.Format32bppArgb);
+        var seed = 99u;
+        for (var y = 0; y < 64; y++)
+        {
+            for (var x = 0; x < 128; x++)
+            {
+                seed = (seed * 1664525u) + 1013904223u;
+                var c = (int)((seed >> 16) % (uint)colours);
+                bmp.SetPixel(x, y, Color.FromArgb(255, c, 255 - c, (c * 7) % 256));
+            }
+        }
+
+        var bytes = Save(bmp, Codec("image/gif"));
+
+        Assert.Equal(0, MeanAbsoluteError(bmp, bytes));
+    }
+
+    [Fact]
+    public void SaveStream_Gif_QuantisesManyColoursToANearbyColour()
+    {
+        using var bmp = Photo(32, 32);
+
+        var error = MeanAbsoluteError(bmp, Save(bmp, Codec("image/gif")));
+
+        // A 6x6x6 colour cube is at most 25 off per channel (about 12 on average).
+        Assert.InRange(error, 0, 26);
+    }
+
     [Fact]
     public void SaveStream_WithIconCodec_WritesAnIcoHeader()
     {
