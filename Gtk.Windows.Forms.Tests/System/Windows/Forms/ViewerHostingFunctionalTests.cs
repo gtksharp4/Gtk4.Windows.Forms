@@ -1,0 +1,103 @@
+#pragma warning disable CS0612
+
+using System.Diagnostics;
+using System.Reflection;
+
+namespace System.Windows.Forms;
+
+/// <summary>
+/// Members and behaviour a document viewer hosted on the layer relies on: finding strip items by name, key events from a
+/// strip text box, and node bounds in a tree. These tests show real windows and pump the main loop.
+/// </summary>
+[Collection("NonParallelCollection")]
+public class ViewerHostingFunctionalTests
+{
+    private static bool PumpUntil(Func<bool> condition, int timeoutMs = 5000)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < timeoutMs)
+        {
+            Application.DoEvents();
+            if (condition())
+            {
+                return true;
+            }
+
+            Threading.Thread.Sleep(15);
+        }
+
+        return condition();
+    }
+
+    [Fact]
+    public void ToolStripItemCollection_Find_MatchesTheNameAndSearchesDropDowns()
+    {
+        var strip = new ToolStrip();
+        var button = new ToolStripButton { Name = "tsbNext" };
+        var menu = new ToolStripMenuItem { Name = "menuFile" };
+        var nested = new ToolStripMenuItem { Name = "menuOpen" };
+        menu.DropDownItems.Add(nested);
+        strip.Items.Add(button);
+        strip.Items.Add(menu);
+
+        Assert.Same(button, Assert.Single(strip.Items.Find("tsbNext", false)));
+        Assert.Same(button, Assert.Single(strip.Items.Find("TSBNEXT", false)));
+        Assert.Empty(strip.Items.Find("menuOpen", false));
+        Assert.Same(nested, Assert.Single(strip.Items.Find("menuOpen", true)));
+        Assert.Empty(strip.Items.Find("missing", true));
+        Assert.Throws<ArgumentNullException>(() => strip.Items.Find(null!, true));
+    }
+
+    [Fact]
+    public void ToolStripTextBox_RaisesKeyDownWhenAKeyIsPressedInItsEntry()
+    {
+        var strip = new ToolStrip();
+        var box = new ToolStripTextBox { Name = "txtPage" };
+        strip.Items.Add(box);
+        var form = new Form();
+        form.Controls.Add(strip);
+        Keys? pressed = null;
+        box.KeyDown += (s, e) => pressed = e.KeyCode;
+        try
+        {
+            form.Show();
+            Assert.True(PumpUntil(() => box.entry.AllocatedWidth > 1));
+
+            // What the entry's key controller calls with GTK's Return keyval (0xff0d).
+            Assert.False(box.HandleEntryKeyPressed(0xff0d, 36, default));
+
+            Assert.Equal(Keys.Return, pressed);
+        }
+        finally
+        {
+            form.Close();
+        }
+    }
+
+    [Fact]
+    public void TreeNode_Bounds_LocatesTheRowInTheTree()
+    {
+        var form = new Form { ClientSize = new Drawing.Size(300, 300) };
+        var tree = new TreeView { Dock = DockStyle.Fill };
+        var first = tree.Nodes.Add("first");
+        var second = tree.Nodes.Add("second");
+        form.Controls.Add(tree);
+        try
+        {
+            form.Show();
+            Assert.True(PumpUntil(() => tree.Widget is { } w && w.AllocatedHeight >= 300));
+            Application.DoEvents();
+
+            var a = first.Bounds;
+            var b = second.Bounds;
+
+            Assert.True(a.Width > 0 && a.Height > 0, "first row has no area: " + a);
+            Assert.True(b.Y > a.Y, "second row is not below the first: " + a + " " + b);
+            Assert.Equal(Drawing.Rectangle.Empty, new TreeNode("detached").Bounds);
+        }
+        finally
+        {
+            form.Close();
+        }
+    }
+}

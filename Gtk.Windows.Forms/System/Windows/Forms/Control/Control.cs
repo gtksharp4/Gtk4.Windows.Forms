@@ -5001,7 +5001,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         _ => MouseButtons.None,
     };
 
-    private static Keys MapGtkKey(uint keyval, uint keycode, Gdk.ModifierType state, out int mappedChar)
+    internal static Keys MapGtkKey(uint keyval, uint keycode, Gdk.ModifierType state, out int mappedChar)
     {
         var gkey = (Gdk.Key)keyval;
         var keys = (Keys)keycode;

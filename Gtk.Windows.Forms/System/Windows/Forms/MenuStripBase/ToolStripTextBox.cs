@@ -35,6 +35,30 @@ public class ToolStripTextBox : ToolStripItem
         // priority where the theme cannot win - see Application.UserPriorityCss.
         entry.StyleContext.AddClass("ToolStripEntry");
         self.AddChild(entry);
+
+        var key = new Gtk.EventControllerKey();
+        key.KeyPressed += (o, a) => a.RetVal = HandleEntryKeyPressed(a.Keyval, a.Keycode, a.State);
+        key.KeyReleased += (o, a) => OnKeyUp(new KeyEventArgs(Control.MapGtkKey(a.Keyval, a.Keycode, a.State, out _)));
+        entry.AddController(key);
+    }
+
+    /// <summary>
+    /// Raises <see cref="ToolStripItem.KeyDown" /> and <see cref="ToolStripItem.KeyPress" /> for a key pressed in the entry,
+    /// as a <see cref="Control" /> does. Returns <see langword="true" /> when a handler consumed the key.
+    /// </summary>
+    internal bool HandleEntryKeyPressed(uint keyval, uint keycode, Gdk.ModifierType state)
+    {
+        var keys = Control.MapGtkKey(keyval, keycode, state, out var mappedChar);
+        var keyArgs = new KeyEventArgs(keys);
+        OnKeyDown(keyArgs);
+        if (keyArgs.SuppressKeyPress)
+        {
+            return true;
+        }
+
+        var pressArgs = new KeyPressEventArgs(Convert.ToChar(mappedChar));
+        OnKeyPress(pressArgs);
+        return pressArgs.Handled;
     }
 
     /// <summary>
