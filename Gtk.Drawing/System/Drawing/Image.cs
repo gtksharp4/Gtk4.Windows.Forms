@@ -30,6 +30,15 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
 
     private byte[]? _PixbufData;
 
+    // True while the encoded bytes are to be produced with the Pixbuf-setter rules (the format follows
+    // RawFormat); cleared once the pixels were edited in place (InvalidatePixbufDataCache).
+    private bool _encodeLikeSetter;
+
+    // Premultiplied BGRA copy of the pixels for Graphics.DrawImage*; rebuilt on demand after any change.
+    private readonly object _surfaceLock = new object();
+    private SurfaceLease? _surface;
+    private Pixbuf? _surfacePixbuf;
+
     private readonly byte[]? _rawData;
 
     private ImageFormat? _rawFormat;
@@ -227,36 +236,16 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
         }
         set
         {
+            // The pixbuf is the source of truth; the encoded bytes are produced on demand by the
+            // PixbufData getter (Save, serialization), not on every assignment.
             _Pixbuf = value;
+            _PixbufData = null;
+            _encodeLikeSetter = value != null;
+            ReleaseSurface();
             if (value != null)
             {
-                try
-                {
-                    Width = value.Width;
-                    Height = value.Height;
-                    // Only formats gdk-pixbuf can write back can serve as the buffer encoding;
-                    // anything else (including an image with no known format) buffers as lossless
-                    // PNG. This setter used to re-encode such images as JPEG - losing pixel data -
-                    // and overwrite RawFormat with the buffer encoding, so a BMP loaded from a
-                    // stream reported Jpeg.
-                    var type = _rawFormat?.GetMimeType().Substring(1);
-                    if (type != "png" && type != "jpeg" && type != "tiff" && type != "ico" && type != "bmp")
-                    {
-                        type = "png";
-                    }
-
-                    _PixbufData = value.SaveToBuffer(type);
-                }
-                catch (GLib.GException ex)
-                {
-                    System.Diagnostics.GtkLogger.Debug("Pixbuf.SaveToBuffer failed in Image.Pixbuf setter", ex);
-                    // keep Pixbuf but clear PixbufData to avoid using invalid buffer
-                    _PixbufData = null;
-                }
-            }
-            else
-            {
-                _PixbufData = null;
+                Width = value.Width;
+                Height = value.Height;
             }
         }
     }
@@ -273,15 +262,44 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
             {
                 try
                 {
-                    var type = RawFormat.GetMimeType().Substring(1);
-                    if ("png,jpeg,gif,icon,tiff,webp".Contains(type) == false)
-                        type = "png";
-                    _PixbufData = _Pixbuf.SaveToBuffer(type);
+                    string? type;
+                    if (_encodeLikeSetter)
+                    {
+                        // Only formats gdk-pixbuf can write back can serve as the buffer encoding;
+                        // anything else (including an image with no known format) buffers as lossless
+                        // PNG, and RawFormat is left alone.
+                        type = _rawFormat?.GetMimeType().Substring(1);
+                        if (type != "png" && type != "jpeg" && type != "tiff" && type != "ico" && type != "bmp")
+                        {
+                            type = "png";
+                        }
+                    }
+                    else
+                    {
+                        type = RawFormat.GetMimeType().Substring(1);
+                        if ("png,jpeg,gif,icon,tiff,webp".Contains(type) == false)
+                            type = "png";
+                    }
+
+                    _PixbufData = ImageEncoder.Encode(_Pixbuf, type, null);
                 }
                 catch (GLib.GException ex)
                 {
-                    System.Diagnostics.GtkLogger.Debug("Pixbuf.SaveToBuffer failed in Image.PixbufData getter", ex);
-                    _PixbufData = null;
+                    System.Diagnostics.GtkLogger.Debug("Image encode failed in Image.PixbufData getter; retrying as PNG", ex);
+                    try
+                    {
+                        // The runtime may lack the saver for the preferred type (e.g. BMP): PNG always works.
+                        _PixbufData = _Pixbuf.SaveToBuffer("png");
+                    }
+                    catch (GLib.GException ex2)
+                    {
+                        System.Diagnostics.GtkLogger.Debug("PNG encode failed in Image.PixbufData getter", ex2);
+                        _PixbufData = null;
+                    }
+                }
+                finally
+                {
+                    _encodeLikeSetter = false;
                 }
             }
 
@@ -296,6 +314,8 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
                 {
                     RawFormat = DetectByFileHeader(value);
                     Pixbuf = new Gdk.Pixbuf(value);
+                    // Keep the original encoded bytes: the Pixbuf setter dropped them.
+                    _PixbufData = value;
                 }
                 catch (GLib.GException ex)
                 {
@@ -304,6 +324,7 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
                     // it here previously lost a valid BMP/ICO whose dimensions then read back as 0.
                     System.Diagnostics.GtkLogger.Debug("Failed to create Pixbuf from PixbufData; trying the managed ICO/BMP decoders.", ex);
                     var decoded = IcoImageDecoder.TryDecode(value) ?? BmpImageCodec.TryDecode(value);
+                    ReleaseSurface();
                     if (decoded != null)
                     {
                         _Pixbuf = decoded;
@@ -319,6 +340,7 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
             }
             else
             {
+                ReleaseSurface();
                 _Pixbuf = null;
             }
         }
@@ -333,6 +355,72 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     protected void InvalidatePixbufDataCache()
     {
         _PixbufData = null;
+        _encodeLikeSetter = false;
+        ReleaseSurface();
+    }
+
+    private void ReleaseSurface()
+    {
+        lock (_surfaceLock)
+        {
+            _surface?.Dispose();
+            _surface = null;
+            _surfacePixbuf = null;
+        }
+    }
+
+    /// <summary>
+    /// Returns a lease on a Cairo surface holding the current pixels (premultiplied BGRA, memory owned by
+    /// Cairo), built once and reused until the pixels change; null when the image has no pixels. The caller
+    /// owns one reference and must dispose the lease after painting; an edit during the paint only drops the
+    /// image's own reference, so the surface stays valid for the caller.
+    /// </summary>
+    internal SurfaceLease? GetCairoSurface()
+    {
+        var pixbuf = Pixbuf;
+        if (pixbuf == null)
+        {
+            return null;
+        }
+
+        lock (_surfaceLock)
+        {
+            if (_surface == null || !ReferenceEquals(_surfacePixbuf, pixbuf))
+            {
+                _surface?.Dispose();
+                _surface = new SurfaceLease(CairoSurfacePixbuf.ToSurface(pixbuf));
+                _surfacePixbuf = pixbuf;
+            }
+
+            return _surface.AddRef();
+        }
+    }
+
+    /// <summary>A reference-counted Cairo surface; the surface is disposed when the last holder disposes.</summary>
+    internal sealed class SurfaceLease : IDisposable
+    {
+        private int _refs = 1;
+
+        internal SurfaceLease(Cairo.ImageSurface surface)
+        {
+            Surface = surface;
+        }
+
+        public Cairo.ImageSurface Surface { get; }
+
+        internal SurfaceLease AddRef()
+        {
+            Interlocked.Increment(ref _refs);
+            return this;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Decrement(ref _refs) == 0)
+            {
+                Surface.Dispose();
+            }
+        }
     }
 
     /// <summary>
@@ -830,7 +918,10 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     internal void SetNativeImage(IntPtr handle)
     {
         if (GLib.Object.TryGetObject(handle) is Gdk.Pixbuf pixbuf)
+        {
+            ReleaseSurface();
             _Pixbuf = pixbuf;
+        }
     }
 
     internal static void ValidateImage(IntPtr image)
@@ -852,6 +943,7 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     /// </param>
     protected virtual void Dispose(bool disposing)
     {
+        ReleaseSurface();
         _Pixbuf?.Dispose();
         if (_PixbufData != null)
             _PixbufData = null;
