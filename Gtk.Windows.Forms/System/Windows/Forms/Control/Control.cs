@@ -659,7 +659,10 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         // Initialize the child collection so tests using `control.Controls` work
         // (tests expect Controls to be non-null). A container that keeps its children in a more specific
         // collection replaces this via RegisterControlCollection, so the two views cannot disagree.
-        RegisterControlCollection(new ControlCollection(this));
+        var defaultHost = GtkControl as PanelBase;
+        RegisterControlCollection(defaultHost != null && defaultHost == _defaultPanel
+            ? new ControlCollection(this, defaultHost.contaner)
+            : new ControlCollection(this));
 
         var widget = this.Widget;
         if (widget != null)
@@ -1423,9 +1426,34 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual object? GtkControl
     {
-        get;
-        set;
+        get
+        {
+            // Only reached when no class in the hierarchy overrides the property, i.e. a bare Control (or a
+            // ScrollableControl/ContainerControl) subclassed by user code. Without a widget such a control
+            // never received paint, input or children, so it gets the same widget a Panel uses.
+            if (_gtkControl == null && !_gtkControlReleased)
+            {
+                var panel = new PanelBase();
+                panel.Override.sender = this;
+                _defaultPanel = panel;
+                _gtkControl = panel;
+            }
+
+            return _gtkControl;
+        }
+
+        set
+        {
+            _gtkControl = value;
+            _gtkControlReleased = value == null;
+        }
     }
+
+    private object? _gtkControl;
+
+    private bool _gtkControlReleased;
+
+    private PanelBase? _defaultPanel;
 
     /// <summary>
     /// Gets the handle of the underlying GTK widget.
@@ -4864,6 +4892,12 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         {
             WidgetRealized = true;
             InitStyle(realizedWidget);
+            // A cursor assigned before the widget existed (the usual designer order) had nowhere to go then.
+            if (_Cursor != null)
+            {
+                SetCursorStyle();
+            }
+
             // Nothing ever raised HandleCreated/HandleDestroyed, so every consumer of them was dead code -
             // including ApplicationContext, which detects its main form closing by subscribing to
             // HandleDestroyed. Realize is the point at which the widget has a real GDK handle.
@@ -4909,6 +4943,48 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
 
 
     private MouseButtons _pressedButtons = MouseButtons.None;
+    internal void HandlePointerMotion(double x, double y) =>
+        OnMouseMove(new MouseEventArgs(_pressedButtons, 0, (int)x, (int)y, 0));
+
+    internal void HandlePointerPressed(MouseButtons button, int nPress, double x, double y)
+    {
+        _pressedButtons |= button;
+        if (nPress == 2 && button == MouseButtons.Left)
+        {
+            Is_DoubleButtonPress = true;
+            OnMouseDoubleClick(new MouseEventArgs(MouseButtons.Left, 2, (int)x, (int)y, 0));
+            OnDoubleClick(EventArgs.Empty);
+        }
+        else
+        {
+            OnMouseDown(new MouseEventArgs(button, 1, (int)x, (int)y, 0));
+        }
+    }
+
+    internal void HandlePointerReleased(MouseButtons button, bool clickComesFromButton, double x, double y)
+    {
+        _pressedButtons &= ~button;
+        // With the pointer held (implicit grab) the release can land outside the control; WinForms then
+        // raises MouseUp but no Click. A control without a size has no bounds to test against.
+        var width = Width;
+        var height = Height;
+        var inside = width <= 0 || height <= 0 || (x >= 0 && y >= 0 && x < width && y < height);
+        if (!clickComesFromButton && button == MouseButtons.Left && Is_DoubleButtonPress == false && inside)
+        {
+            OnClick(EventArgs.Empty);
+            OnMouseClick(new MouseEventArgs(button, 1, (int)x, (int)y, 0));
+        }
+
+        OnMouseUp(new MouseEventArgs(button, 1, (int)x, (int)y, 0));
+        if (button == MouseButtons.Right && ContextMenuStrip != null)
+        {
+            // Pop the shortcut menu up at the click point, anchored to this control's widget.
+            ContextMenuStrip.Show(this, (int)x, (int)y);
+        }
+
+        Is_DoubleButtonPress = false;
+    }
+
     private static MouseButtons GtkButtonToWinForms(uint button) => button switch
     {
         1 => MouseButtons.Left,
@@ -4944,8 +5020,10 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     private void AttachInputControllers(Gtk.Widget widget)
     {
         var motion = new Gtk.EventControllerMotion();
-        motion.Motion += (o, a) =>
-            OnMouseMove(new MouseEventArgs(_pressedButtons, 0, (int)a.X, (int)a.Y, 0));
+        // While a button is held GTK keeps delivering the pointer to the widget that received the press (an
+        // implicit grab), even outside its bounds; the coordinates are then outside 0..Width/Height and are
+        // passed on unclipped, as the WinForms mouse capture does.
+        motion.Motion += (o, a) => HandlePointerMotion(a.X, a.Y);
         motion.Enter += (o, a) =>
         {
             OnMouseEnter(EventArgs.Empty);
@@ -4967,38 +5045,9 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         var isButtonWidget = widget is Gtk.Button;
 
         var click = new Gtk.GestureClick { Button = 0 };
-        click.Pressed += (o, a) =>
-        {
-            var button = GtkButtonToWinForms(click.CurrentButton);
-            _pressedButtons |= button;
-            if (a.NPress == 2 && button == MouseButtons.Left)
-            {
-                Is_DoubleButtonPress = true;
-                OnMouseDoubleClick(new MouseEventArgs(MouseButtons.Left, 2, (int)a.X, (int)a.Y, 0));
-                OnDoubleClick(EventArgs.Empty);
-            }
-            else
-            {
-                OnMouseDown(new MouseEventArgs(button, 1, (int)a.X, (int)a.Y, 0));
-            }
-        };
+        click.Pressed += (o, a) => HandlePointerPressed(GtkButtonToWinForms(click.CurrentButton), a.NPress, a.X, a.Y);
         click.Released += (o, a) =>
-        {
-            var button = GtkButtonToWinForms(click.CurrentButton);
-            _pressedButtons &= ~button;
-            if (!isButtonWidget && button == MouseButtons.Left && Is_DoubleButtonPress == false)
-            {
-                OnClick(EventArgs.Empty);
-                OnMouseClick(new MouseEventArgs(button, 1, (int)a.X, (int)a.Y, 0));
-            }
-            OnMouseUp(new MouseEventArgs(button, 1, (int)a.X, (int)a.Y, 0));
-            if (button == MouseButtons.Right && ContextMenuStrip != null)
-            {
-                // Pop the shortcut menu up at the click point, anchored to this control's widget.
-                ContextMenuStrip.Show(this, (int)a.X, (int)a.Y);
-            }
-            Is_DoubleButtonPress = false;
-        };
+            HandlePointerReleased(GtkButtonToWinForms(click.CurrentButton), isButtonWidget, a.X, a.Y);
         widget.AddController(click);
 
         // Raise WinForms Click from the button's native Clicked signal (also covers keyboard activation via

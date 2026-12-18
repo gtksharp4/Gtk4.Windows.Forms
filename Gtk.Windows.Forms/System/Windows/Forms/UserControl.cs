@@ -37,11 +37,6 @@ public partial class UserControl : ContainerControl
     public override event EventHandler? Load;
 
     /// <summary>
-    /// Occurs when paint.
-    /// </summary>
-    public override event PaintEventHandler? Paint;
-
-    /// <summary>
     /// Occurs when parent changed.
     /// </summary>
     public override event EventHandler? ParentChanged;
@@ -65,7 +60,6 @@ public partial class UserControl : ContainerControl
         contaner.AddChild(new Gtk.Fixed() { Halign = Align.Fill, Valign = Align.Fill });
         _controls = new ControlCollection(this, contaner);
         self.Add(contaner);
-        self.Override.Paint += Override_Paint;
         // Gtk 4: this per-control raw-event handler used a removed *EventArgs type; control-specific
         // input is re-wired via event controllers / native signals and verified at runtime (migration #11).
         self.Shown += Self_Shown;
@@ -172,11 +166,6 @@ public partial class UserControl : ContainerControl
     protected override void OnParentChanged(EventArgs e)
     {
         ParentChanged?.Invoke(this, e);
-    }
-
-    private void Override_Paint(object sender, PaintEventArgs e)
-    {
-        OnPaint(e);
     }
 
     private void Self_Shown(object sender, EventArgs e)
