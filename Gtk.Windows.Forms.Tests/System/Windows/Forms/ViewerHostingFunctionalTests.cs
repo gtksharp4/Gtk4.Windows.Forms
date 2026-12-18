@@ -393,13 +393,13 @@ public class ViewerHostingFunctionalTests
             var start = form.ClientSize;
 
             form.ClientSize = new Drawing.Size(start.Width + 200, start.Height + 100);
-            PumpUntil(() => false, 800);
+            PumpUntil(() => form.ClientSize == new Drawing.Size(start.Width + 200, start.Height + 100), 3000);
             var grown = form.ClientSize;
             Assert.True(Math.Abs(grown.Width - (start.Width + 200)) <= 2 && Math.Abs(grown.Height - (start.Height + 100)) <= 2, $"{start} -> {grown}");
             Assert.True(OnScreenIn(panel, form).Width >= grown.Width - 2, $"panel {OnScreenIn(panel, form)}, client {grown}");
 
             form.ClientSize = new Drawing.Size(start.Width - 150, start.Height - 80);
-            PumpUntil(() => false, 800);
+            PumpUntil(() => form.ClientSize == new Drawing.Size(start.Width - 150, start.Height - 80), 3000);
             var shrunk = form.ClientSize;
             Assert.True(Math.Abs(shrunk.Width - (start.Width - 150)) <= 2 && Math.Abs(shrunk.Height - (start.Height - 80)) <= 2, $"{grown} -> {shrunk}");
             Assert.True(Math.Abs(OnScreenIn(panel, form).Width - shrunk.Width) <= 2, $"panel {OnScreenIn(panel, form)}, client {shrunk}");

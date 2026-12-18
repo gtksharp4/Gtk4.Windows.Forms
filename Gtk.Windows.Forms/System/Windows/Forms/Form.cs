@@ -1544,6 +1544,16 @@ public partial class Form : ContainerControl, IWin32Window
     /// </summary>
     private void ResizeMappedWindow(Size client)
     {
+        // GTK settles a resize over several frames and only honours the next one once the window is back to
+        // normal, so a resize that arrives meanwhile waits for the one in progress to finish.
+        if (_mappedResizeActive)
+        {
+            _mappedResizePending = client;
+
+            return;
+        }
+
+        _mappedResizeActive = true;
         var content = self.ContentArea;
         content.SetSizeRequest(client.Width, client.Height);
         // The content-fit pass raised this minimum to what the controls needed when the form opened; the
@@ -1551,8 +1561,15 @@ public partial class Form : ContainerControl, IWin32Window
         self.ScrolledView.MinContentHeight = 0;
         var wasResizable = self.Resizable;
         self.Resizable = false;
-        self.SetDefaultSize(client.Width, client.Height);
+        // The default size is the whole window, which on some backends includes a client-side-decoration
+        // titlebar. The chrome is not known up front, so it is learned from what the first attempt leaves short.
+        var windowWidth = client.Width;
+        var windowHeight = client.Height;
+        self.SetDefaultSize(windowWidth, windowHeight);
         var attempts = 0;
+        var stableTicks = 0;
+        var corrections = 0;
+        var lastSize = Size.Empty;
         GLib.Timeout.Add(30, () =>
         {
             if (IsDisposed || self.ContentArea == null)
@@ -1560,16 +1577,59 @@ public partial class Form : ContainerControl, IWin32Window
                 return false;
             }
 
-            if ((self.ContentArea.AllocatedWidth != client.Width || self.ContentArea.AllocatedHeight != client.Height)
-                && ++attempts < 100)
+            var actual = new Size(self.ContentArea.AllocatedWidth, self.ContentArea.AllocatedHeight);
+            if (actual == client)
+            {
+                FinishMappedResize(wasResizable);
+                return false;
+            }
+
+            stableTicks = actual == lastSize ? stableTicks + 1 : 0;
+            lastSize = actual;
+            // A window still larger than asked is a resize that has not happened yet (it lags by several frames);
+            // one that settled smaller lost part of its size to chrome, so it is asked for that much more.
+            if (stableTicks >= 10 && corrections < 3 && (actual.Width < client.Width || actual.Height < client.Height))
+            {
+                corrections++;
+                stableTicks = 0;
+                windowWidth += Math.Max(0, client.Width - actual.Width);
+                windowHeight += Math.Max(0, client.Height - actual.Height);
+                self.SetDefaultSize(windowWidth, windowHeight);
+            }
+
+            if (++attempts < 120)
             {
                 return true;
             }
 
-            self.ContentArea.SetSizeRequest(-1, -1);
-            self.Resizable = wasResizable;
+            FinishMappedResize(wasResizable);
             return false;
         });
+    }
+
+    private bool _mappedResizeActive;
+
+    private Size? _mappedResizePending;
+
+    private void FinishMappedResize(bool wasResizable)
+    {
+        self.ContentArea.SetSizeRequest(-1, -1);
+        self.Resizable = wasResizable;
+        _mappedResizeActive = false;
+        if (_mappedResizePending is { } next)
+        {
+            _mappedResizePending = null;
+            // One frame later, so the window is back to resizable before it is asked to change again.
+            GLib.Timeout.Add(60, () =>
+            {
+                if (!IsDisposed && self.ContentArea != null)
+                {
+                    ResizeMappedWindow(next);
+                }
+
+                return false;
+            });
+        }
     }
 
     /// <summary>Whether the designed-client-size correction has already been applied to this window.</summary>
