@@ -190,6 +190,64 @@ public class ViewerHostingFunctionalTests
     }
 
     [Fact]
+    public void Dock_FillInsideATabPage_TracksThePageThroughAResize()
+    {
+        foreach (var kind in new[] { "tabs-in-form", "tabs-in-usercontrol", "tabs-in-split-in-form" })
+        {
+            var form = new Form { ClientSize = new Drawing.Size(1000, 700) };
+            var tabs = new TabControl { Dock = DockStyle.Fill };
+            var page = new TabPage("page");
+            var inner = new UserControl { Dock = DockStyle.Fill };
+            var innerFill = new Panel { Dock = DockStyle.Fill };
+            inner.Controls.Add(innerFill);
+            page.Controls.Add(inner);
+            tabs.TabPages.Add(page);
+            if (kind == "tabs-in-usercontrol")
+            {
+                var host = new UserControl { Dock = DockStyle.Fill };
+                form.Controls.Add(host);
+                host.Controls.Add(tabs);
+            }
+            else if (kind == "tabs-in-split-in-form")
+            {
+                var split = new SplitContainer { Dock = DockStyle.Fill };
+                split.Panel2.Controls.Add(tabs);
+                form.Controls.Add(split);
+            }
+            else
+            {
+                form.Controls.Add(tabs);
+            }
+
+            try
+            {
+                form.Show();
+                PumpUntil(() => false, 800);
+                var pageArea = OnScreenIn(page, form);
+                var innerArea = OnScreenIn(inner, form);
+                var fillArea = OnScreenIn(innerFill, form);
+                Assert.True(Math.Abs(innerArea.Width - pageArea.Width) <= 4 && Math.Abs(innerArea.Height - pageArea.Height) <= 4,
+                    $"{kind}: the control in the page is {innerArea}, the page {pageArea}");
+                Assert.True(Math.Abs(fillArea.Width - innerArea.Width) <= 4 && Math.Abs(fillArea.Height - innerArea.Height) <= 4,
+                    $"{kind}: the control in the user control is {fillArea}, the user control {innerArea}");
+
+                form.Width += 100;
+                form.Height += 60;
+                PumpUntil(() => false, 800);
+                var grownPage = OnScreenIn(page, form);
+                var grownInner = OnScreenIn(inner, form);
+                Assert.True(grownPage.Width > pageArea.Width, $"{kind}: the page did not grow: {pageArea} -> {grownPage}");
+                Assert.True(Math.Abs(grownInner.Width - grownPage.Width) <= 4 && Math.Abs(grownInner.Height - grownPage.Height) <= 4,
+                    $"{kind}: after a resize the control in the page is {grownInner}, the page {grownPage}");
+            }
+            finally
+            {
+                form.Close();
+            }
+        }
+    }
+
+    [Fact]
     public void ToolStripItemCollection_Find_MatchesTheNameAndSearchesDropDowns()
     {
         var strip = new ToolStrip();

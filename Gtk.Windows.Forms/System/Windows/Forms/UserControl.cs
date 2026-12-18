@@ -50,7 +50,7 @@ public partial class UserControl : ContainerControl
             Hexpand = false,
             Vexpand = false
         };
-        contaner.AddChild(new Gtk.Fixed() { Halign = Align.Fill, Valign = Align.Fill });
+        contaner.AddChild(new Gtk.DrawingArea() { Halign = Align.Fill, Valign = Align.Fill }); // a DrawingArea, not a Fixed: its Resize drives the dock/anchor pass (Control.HookLayoutParent)
         _controls = new ControlCollection(this, contaner);
         self.Add(contaner);
         // Gtk 4: this per-control raw-event handler used a removed *EventArgs type; control-specific

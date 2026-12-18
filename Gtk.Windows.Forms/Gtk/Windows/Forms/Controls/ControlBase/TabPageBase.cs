@@ -26,7 +26,7 @@ public sealed class TabPageBase : ScrollableBoxBase
         this.Content.Valign = Align.Fill;
         this.Content.Hexpand = false;
         this.Content.Vexpand = false;
-        this.Content.AddChild(new Gtk.Fixed() { Halign = Align.Fill, Valign = Align.Fill });
+        this.Content.AddChild(new Gtk.DrawingArea() { Halign = Align.Fill, Valign = Align.Fill }); // a DrawingArea, not a Fixed: its Resize drives the dock/anchor pass (Control.HookLayoutParent)
         base.Halign = Align.Fill;
         base.Valign = Align.Fill;
         base.Add(Content);
