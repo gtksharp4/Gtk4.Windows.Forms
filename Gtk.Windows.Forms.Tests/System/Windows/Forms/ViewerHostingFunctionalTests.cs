@@ -30,6 +30,34 @@ public class ViewerHostingFunctionalTests
     }
 
     [Fact]
+    public void Margin_RaisesMarginChangedOnlyWhenTheValueChanges()
+    {
+        var control = new Panel();
+        var raised = 0;
+        control.MarginChanged += (s, e) => raised++;
+
+        control.Margin = new Padding(30);
+        control.Margin = new Padding(30);
+
+        Assert.Equal(new Padding(30), control.Margin);
+        Assert.Equal(1, raised);
+    }
+
+    [Fact]
+    public void Padding_RaisesPaddingChangedOnlyWhenTheValueChanges()
+    {
+        var control = new Panel();
+        var raised = 0;
+        control.PaddingChanged += (s, e) => raised++;
+
+        control.Padding = new Padding(4);
+        control.Padding = new Padding(4);
+
+        Assert.Equal(new Padding(4), control.Padding);
+        Assert.Equal(1, raised);
+    }
+
+    [Fact]
     public void ToolStripItemCollection_Find_MatchesTheNameAndSearchesDropDowns()
     {
         var strip = new ToolStrip();

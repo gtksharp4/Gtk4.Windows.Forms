@@ -1694,9 +1694,21 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual Padding Margin
     {
-        get;
-        set;
+        get => _margin;
+        set
+        {
+            if (_margin.Equals(value))
+            {
+                return;
+            }
+
+            _margin = value;
+            OnMarginChanged(EventArgs.Empty);
+        }
     }
+
+    private Padding _margin;
+    private Padding _padding;
 
     /// <summary>
     /// Gets or sets the maximum size the control can be resized to.
@@ -1780,8 +1792,17 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual Padding Padding
     {
-        get;
-        set;
+        get => _padding;
+        set
+        {
+            if (_padding.Equals(value))
+            {
+                return;
+            }
+
+            _padding = value;
+            OnPaddingChanged(EventArgs.Empty);
+        }
     }
 
     /// <summary>
