@@ -317,6 +317,23 @@ public class RenderingHelpersFunctionalTests
     }
 
     [Fact]
+    public void DrawBorder3D_WithoutSides_DrawsTheFourEdgesAndLeavesTheInteriorAlone()
+    {
+        // WinForms: the overloads without sides draw Left|Top|Right|Bottom; only Border3DSide.All adds the middle fill.
+        using var bmp = new Bitmap(40, 40);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.Red);
+            ControlPaint.DrawBorder3D(g, new Rectangle(0, 0, 40, 40), Border3DStyle.Flat);
+            ControlPaint.DrawBorder3D(g, new Rectangle(0, 0, 40, 40));
+            ControlPaint.DrawBorder3D(g, 0, 0, 40, 40);
+        }
+
+        Assert.Equal(Color.Red.ToArgb(), bmp.GetPixel(20, 20).ToArgb());
+        Assert.NotEqual(Color.Red.ToArgb(), bmp.GetPixel(0, 20).ToArgb());
+    }
+
+    [Fact]
     public void DrawFocusRectangle_PutsInkOnTheSurface()
     {
         Assert.True(InkCount(g => ControlPaint.DrawFocusRectangle(g, new Rectangle(5, 5, 40, 30))) > 0,

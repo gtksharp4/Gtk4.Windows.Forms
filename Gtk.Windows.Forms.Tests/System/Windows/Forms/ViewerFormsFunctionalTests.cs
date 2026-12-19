@@ -129,4 +129,32 @@ public class ViewerFormsFunctionalTests
         Assert.Equal(new Size(120, 90), panel.Size);
         Assert.Equal(new Size(120, 90), panel.ClientSize);
     }
+
+    [Fact]
+    public void Resize_IsRaisedAtOnceByAssigningTheSizeOfAControl_AndOnlyOncePerChange()
+    {
+        using var form = new Form { StartPosition = FormStartPosition.Manual, ClientSize = new Size(500, 400) };
+        var panel = new Panel { Size = new Size(100, 80) };
+        form.Controls.Add(panel);
+        form.Show();
+        Application.DoEvents();
+        var resized = 0;
+        var changed = 0;
+        panel.Resize += (s, e) => resized++;
+        panel.SizeChanged += (s, e) => changed++;
+
+        panel.Width = 150;
+        Assert.Equal((1, 1), (resized, changed));
+
+        panel.Size = new Size(160, 90);
+        Assert.Equal((2, 2), (resized, changed));
+
+        panel.Size = new Size(160, 90);
+        Application.DoEvents();
+        Application.DoEvents();
+        Assert.Equal((2, 2), (resized, changed));
+
+        panel.ClientSize = new Size(170, 95);
+        Assert.Equal((3, 3), (resized, changed));
+    }
 }

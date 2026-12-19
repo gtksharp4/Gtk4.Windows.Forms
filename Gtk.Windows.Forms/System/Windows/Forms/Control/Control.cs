@@ -1144,6 +1144,17 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         }
     }
 
+    private int _sizeAssignmentDepth;
+
+    // WinForms raises Resize and SizeChanged when the size is assigned, not when the toolkit next lays out.
+    private void RaiseResizeFromAssignment()
+    {
+        if (_sizeAssignmentDepth == 0)
+        {
+            RaiseResizeIfSizeChanged();
+        }
+    }
+
     /// <summary>
     /// Gets or sets the size of the client area.
     /// </summary>
@@ -1515,6 +1526,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
             var widget = this.Widget;
             widget?.HeightRequest = Math.Max(-1, value);
             RebaseAnchorBaseline();
+            RaiseResizeFromAssignment();
         }
     }
 
@@ -1892,8 +1904,18 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         set
         {
             _size = value;
-            Width = value.Width;
-            Height = value.Height;
+            _sizeAssignmentDepth++;
+            try
+            {
+                Width = value.Width;
+                Height = value.Height;
+            }
+            finally
+            {
+                _sizeAssignmentDepth--;
+            }
+
+            RaiseResizeFromAssignment();
             if (this.Widget != null && this.Widget.IsRealized && this.Widget.Parent is Gtk.Widget con)
             {
                 con.QueueResize();
@@ -2062,6 +2084,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         {
             this.Widget?.WidthRequest = Math.Max(-1, value);
             RebaseAnchorBaseline();
+            RaiseResizeFromAssignment();
         }
     }
 
