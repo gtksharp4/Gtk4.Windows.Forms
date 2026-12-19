@@ -262,9 +262,19 @@ public partial class Form : ContainerControl, IWin32Window
     /// </summary>
     public DialogResult DialogResult
     {
-        get;
-        set;
+        get => _dialogResult;
+        set
+        {
+            _dialogResult = value;
+            // As in WinForms, assigning a result to a form shown with ShowDialog dismisses it.
+            if (value != DialogResult.None && self.ModalLoop != null)
+            {
+                Close();
+            }
+        }
     }
+
+    private DialogResult _dialogResult;
 
     private IButtonControl? _acceptButton;
     private IButtonControl? _cancelButton;
@@ -1011,7 +1021,9 @@ public partial class Form : ContainerControl, IWin32Window
         if (_Created == false && self.IsRealized == false)
         {
             _Created = true;
-            if (owner != null && owner is Form parent)
+            // A control may own a dialog (a drop-down shown by ShowDialog(this)); its owner is the form that hosts it.
+            var parent = owner as Form ?? (owner as Control)?.FindForm();
+            if (parent != null)
             {
                 Owner = parent;
             }

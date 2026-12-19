@@ -71,4 +71,42 @@ public class ViewerFormsFunctionalTests
         child.Font = Control.DefaultFont;
         Assert.Same(Control.DefaultFont, child.Font);
     }
+
+    [Fact]
+    public void ShowDialog_WithAControlAsOwner_RunsAndReturnsTheResult()
+    {
+        // A drop-down hosted by a control passes the control as the owner (ShowDialog(this)).
+        using var form = new Form { StartPosition = FormStartPosition.Manual };
+        var owner = new UserControl { Dock = DockStyle.Fill };
+        form.Controls.Add(owner);
+        form.Show();
+        Application.DoEvents();
+        using var dialog = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false };
+        var timer = new Timer { Interval = 50 };
+        timer.Tick += (s, e) =>
+        {
+            timer.Dispose();
+            dialog.DialogResult = DialogResult.OK;
+        };
+        timer.Start();
+
+        var result = dialog.ShowDialog(owner);
+
+        Assert.Equal(DialogResult.OK, result);
+    }
+
+    [Fact]
+    public void ShowDialog_EndsWhenTheDialogResultIsAssigned()
+    {
+        using var dialog = new Form { StartPosition = FormStartPosition.Manual };
+        var timer = new Timer { Interval = 50 };
+        timer.Tick += (s, e) =>
+        {
+            timer.Dispose();
+            dialog.DialogResult = DialogResult.Cancel;
+        };
+        timer.Start();
+
+        Assert.Equal(DialogResult.Cancel, dialog.ShowDialog());
+    }
 }
