@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 
 namespace GtkWinForms.Tests;
 
@@ -13,6 +13,7 @@ namespace GtkWinForms.Tests;
 public class ApplicationInitThreadFunctionalTests
 {
     private const string ChildVariable = "GTK_WINFORMS_INIT_PROBE";
+    private const string HoldVariable = "GTK_WINFORMS_INIT_PROBE_HOLD_MS";
     private const string ProbeName = nameof(Probe_InitializesGtkFromAThreadPoolThread);
 
     [Fact]
@@ -28,8 +29,6 @@ public class ApplicationInitThreadFunctionalTests
         };
         start.Environment[ChildVariable] = "1";
         start.Environment["GTK_TESTS_SKIP_PREINIT"] = "1";
-        // This process already registered the default application id; the child must not wait for it.
-        start.Environment["GTK_WINFORMS_APPLICATION_ID"] = "Gtk.Windows.Forms.InitProbe";
 
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync();
@@ -48,7 +47,67 @@ public class ApplicationInitThreadFunctionalTests
         Assert.Contains("Running 1 of", log);
     }
 
-    /// <summary>Runs only inside the child process started by the test above.</summary>
+    [Fact]
+    public void TwoProcessesOfTheSameApplication_CanStartConcurrently()
+    {
+        // No id override: both children and this process get the id the layer derives for themselves. Each child
+        // holds its registration for a while, so the two overlap with each other and with this process.
+        _ = global::System.Windows.Forms.Application.Init();
+        var assembly = typeof(ApplicationInitThreadFunctionalTests).Assembly.Location;
+        var children = Enumerable.Range(0, 2).Select(_ =>
+        {
+            var start = new ProcessStartInfo("dotnet")
+            {
+                ArgumentList = { assembly, "--filter", ProbeName },
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            start.Environment[ChildVariable] = "1";
+            start.Environment[HoldVariable] = "6000";
+            start.Environment["GTK_TESTS_SKIP_PREINIT"] = "1";
+            return Process.Start(start)!;
+        }).ToList();
+        try
+        {
+            var outputs = children.Select(c => c.StandardOutput.ReadToEndAsync()).ToList();
+            var errors = children.Select(c => c.StandardError.ReadToEndAsync()).ToList();
+            var finished = children.All(c => c.WaitForExit(120_000));
+            if (!finished)
+            {
+                foreach (var child in children.Where(c => !c.HasExited))
+                {
+                    child.Kill(entireProcessTree: true);
+                }
+            }
+
+            Assert.True(finished, "a probe process did not finish (blocked in Application.Register?)");
+            for (var i = 0; i < children.Count; i++)
+            {
+                var log = outputs[i].Result + errors[i].Result;
+                Assert.True(children[i].ExitCode == 0, $"probe {i} exit code {children[i].ExitCode}:{Environment.NewLine}{log}");
+                Assert.Contains("Running 1 of", log);
+            }
+        }
+        finally
+        {
+            foreach (var child in children)
+            {
+                child.Dispose();
+            }
+        }
+    }
+
+    [Fact]
+    public void DefaultApplicationId_IsAValidGApplicationIdOfTheEntryAssembly()
+    {
+        var id = global::System.Windows.Forms.Application.DefaultApplicationId();
+
+        Assert.True(GLib.Application.IdIsValid(id), id);
+        Assert.NotEqual("Gtk.Windows.Forms", id);
+    }
+
+    /// <summary>Runs only inside the child process started by the tests above.</summary>
     [Fact]
     public void Probe_InitializesGtkFromAThreadPoolThread()
     {
@@ -75,5 +134,10 @@ public class ApplicationInitThreadFunctionalTests
         Assert.True(result.Item1, "Application.Init returned no application");
         Assert.True(result.Item2, "a second Init must return the same application");
         Assert.True(result.Item3, "GTK has no default display after Init");
+
+        if (int.TryParse(Environment.GetEnvironmentVariable(HoldVariable), out var holdMs))
+        {
+            Thread.Sleep(holdMs);
+        }
     }
 }
