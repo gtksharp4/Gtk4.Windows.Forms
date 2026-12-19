@@ -1,4 +1,4 @@
-using System.Drawing;
+﻿using System.Drawing;
 using System.Drawing.Drawing2D;
 
 namespace System.Windows.Forms;
@@ -82,7 +82,7 @@ public static class ControlPaint
     /// <param name="graphics">The surface to draw on.</param>
     /// <param name="rectangle">The rectangle to outline.</param>
     public static void DrawBorder3D(Graphics graphics, Rectangle rectangle) =>
-        DrawBorder3D(graphics, rectangle, Border3DStyle.Etched);
+        DrawBorder3D(graphics, rectangle, Border3DStyle.Etched, EdgeSides);
 
     /// <summary>
     /// Draws a three-dimensional border in the given style around the given rectangle.
@@ -91,7 +91,7 @@ public static class ControlPaint
     /// <param name="rectangle">The rectangle to outline.</param>
     /// <param name="style">The style of the border.</param>
     public static void DrawBorder3D(Graphics graphics, Rectangle rectangle, Border3DStyle style) =>
-        DrawBorder3D(graphics, rectangle, style, Border3DSide.All);
+        DrawBorder3D(graphics, rectangle, style, EdgeSides);
 
     /// <summary>
     /// Draws a three-dimensional border in the given style on the given sides of the given rectangle.
@@ -237,7 +237,7 @@ public static class ControlPaint
     /// <param name="width">The width of the rectangle.</param>
     /// <param name="height">The height of the rectangle.</param>
     public static void DrawBorder3D(Graphics graphics, int x, int y, int width, int height) =>
-        DrawBorder3D(graphics, new Rectangle(x, y, width, height), Border3DStyle.Etched);
+        DrawBorder3D(graphics, new Rectangle(x, y, width, height), Border3DStyle.Etched, EdgeSides);
 
     /// <summary>
     /// Draws a three-dimensional border in the given style around the given rectangle.

@@ -36,6 +36,7 @@ public partial class RadioButton : ButtonBase
     public RadioButton() : base()
     {
         self.Override.sender = this;
+        self.Toggled += Self_Toggled;
         // Gtk4 (deferred): auto-grouping radios by shared parent used Gtk.Container.Children +
         // Gtk.RadioButton (removed). Group explicitly via RadioButtonBase(group) until reimplemented
         // over CheckButton.Group + FirstChild/NextSibling traversal.
@@ -130,7 +131,6 @@ public partial class RadioButton : ButtonBase
 
     private void Self_Toggled(object sender, EventArgs e)
     {
-        if (CheckedChanged != null && self.IsVisible)
-            OnCheckedChanged(e);
+        OnCheckedChanged(e);
     }
 }

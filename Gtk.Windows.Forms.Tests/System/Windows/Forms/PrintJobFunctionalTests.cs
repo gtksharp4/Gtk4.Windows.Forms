@@ -260,4 +260,25 @@ public class PrintJobFunctionalTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void Print_OfADocumentWhoseSettingsPrintToFile_WritesThePdf()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"printjob_{Guid.NewGuid():N}.pdf");
+        try
+        {
+            var document = Document(2, new List<string>(), (e, _) => e.Graphics.FillRectangle(gtk::System.Drawing.Brushes.Black, 100, 100, 100, 100));
+            document.PrinterSettings.PrintToFile = true;
+            document.PrinterSettings.PrintFileName = path;
+
+            global::System.Drawing.Printing.PrintDocumentExtension.Print(document);
+
+            var pdf = PdfText(File.ReadAllBytes(path));
+            Assert.Equal(2, Regex.Matches(pdf, @"/Type\s*/Page(?![s\w])").Count);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

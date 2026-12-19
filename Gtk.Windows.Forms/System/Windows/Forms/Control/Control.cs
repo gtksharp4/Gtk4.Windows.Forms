@@ -1144,6 +1144,17 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         }
     }
 
+    private int _sizeAssignmentDepth;
+
+    // WinForms raises Resize and SizeChanged when the size is assigned, not when the toolkit next lays out.
+    private void RaiseResizeFromAssignment()
+    {
+        if (_sizeAssignmentDepth == 0)
+        {
+            RaiseResizeIfSizeChanged();
+        }
+    }
+
     /// <summary>
     /// Gets or sets the size of the client area.
     /// </summary>
@@ -1168,14 +1179,20 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
             // "the panel width minus 50") compute nonsense. The requested size stands in until it is laid out.
             if (widget.IsMapped && widget.AllocatedWidth > 2 && widget.AllocatedHeight > 2)
             {
-                return new Size(widget.AllocatedWidth, widget.AllocatedHeight);
+                // A control that is not stretched to its cell has the size it was given, even before GTK has
+                // allocated it again (WinForms reports an assigned ClientSize at once).
+                var width = widget.Halign == Gtk.Align.Fill || widget.WidthRequest < 0 ? widget.AllocatedWidth : widget.WidthRequest;
+                var height = widget.Valign == Gtk.Align.Fill || widget.HeightRequest < 0 ? widget.AllocatedHeight : widget.HeightRequest;
+                return new Size(width, height);
             }
 
             return new Size(Width, Height);
         }
         set
         {
+            // A control has no non-client area here, so its client size is its size (Form overrides this).
             this.Widget?.SetSizeRequest(value.Width, value.Height);
+            Size = value;
             RebaseAnchorBaseline();
         }
     }
@@ -1393,7 +1410,8 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     {
         get
         {
-            return _Font!;
+            // WinForms never reports a null font: an unset one is the ambient font of the parent chain, else the default.
+            return _Font ?? Parent?.Font ?? DefaultFont;
         }
         set
         {
@@ -1508,6 +1526,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
             var widget = this.Widget;
             widget?.HeightRequest = Math.Max(-1, value);
             RebaseAnchorBaseline();
+            RaiseResizeFromAssignment();
         }
     }
 
@@ -1885,8 +1904,18 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         set
         {
             _size = value;
-            Width = value.Width;
-            Height = value.Height;
+            _sizeAssignmentDepth++;
+            try
+            {
+                Width = value.Width;
+                Height = value.Height;
+            }
+            finally
+            {
+                _sizeAssignmentDepth--;
+            }
+
+            RaiseResizeFromAssignment();
             if (this.Widget != null && this.Widget.IsRealized && this.Widget.Parent is Gtk.Widget con)
             {
                 con.QueueResize();
@@ -2055,6 +2084,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         {
             this.Widget?.WidthRequest = Math.Max(-1, value);
             RebaseAnchorBaseline();
+            RaiseResizeFromAssignment();
         }
     }
 
@@ -2254,7 +2284,22 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     {
         // This ran the delegate on a thread-pool thread, which is the one place WinForms guarantees it
         // will *not* run. Post it to the GTK main loop instead so it executes on the UI thread.
-        return PostToUiThread(() => method.DynamicInvoke(args));
+        return PostToUiThread(() => InvokeDelegate(method, args));
+    }
+
+    /// <summary>
+    /// Calls <paramref name="method" /> for Invoke and BeginInvoke. Like WinForms, an <see cref="EventHandler" /> given
+    /// no arguments receives this control and <see cref="EventArgs.Empty" />.
+    /// </summary>
+    private object? InvokeDelegate(Delegate method, object[]? args)
+    {
+        if ((args == null || args.Length == 0) && method is EventHandler handler)
+        {
+            handler(this, EventArgs.Empty);
+            return null;
+        }
+
+        return method.DynamicInvoke(args);
     }
 
     /// <summary>
@@ -2924,7 +2969,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         // This queued the delegate and returned immediately, so the result was always null and Invoke
         // gave no ordering guarantee at all. WinForms Invoke blocks until the delegate has run.
         object? result = null;
-        MarshalToUiThread(() => result = method?.DynamicInvoke(args));
+        MarshalToUiThread(() => result = method == null ? null : InvokeDelegate(method, args));
 
         return result;
     }
@@ -4462,9 +4507,9 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
                 var color = $"rgba({foreColor.R},{foreColor.G},{foreColor.B},{foreColor.A})";
                 style.AppendFormat("color:{0};", color);
             }
-            if (this.Font != null)
+            if (this._Font != null)
             {
-                var font = this.Font;
+                var font = this._Font;
                 if (font.Unit == GraphicsUnit.Pixel)
                     style.AppendFormat("font-size:{0}px;", font.Size);
                 else if (font.Unit == GraphicsUnit.Inch)

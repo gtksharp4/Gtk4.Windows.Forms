@@ -1,4 +1,4 @@
-extern alias gtk;
+﻿extern alias gtk;
 using System.Windows.Forms;
 using Bitmap = gtk::System.Drawing.Bitmap;
 using Color = global::System.Drawing.Color;
@@ -149,17 +149,18 @@ public class WinFormsGapMembersFunctionalTests
     }
 
     [Fact]
-    public void DrawBorder3D_All_IncludesMiddle_SoItFillsTheInteriorWithTheFaceColour()
+    public void DrawBorder3D_All_IncludesMiddle_SoItFillsTheInteriorWithTheFaceColour_ButTheOverloadWithoutSidesDoesNot()
     {
         // Oracle: Border3DSide.All is 0x80F, i.e. it includes Middle; the interior pixel (15,15) becomes
-        // the control face colour (240,240,240), as it does for the 3-argument overload.
+        // the control face colour (240,240,240). The overloads without sides draw the four edges only, as in WinForms.
         var rect = new Rectangle(5, 5, 30, 25);
 
         using var viaAll = Draw(g => ControlPaint.DrawBorder3D(g, rect, Border3DStyle.Raised, Border3DSide.All));
         using var viaDefault = Draw(g => ControlPaint.DrawBorder3D(g, rect, Border3DStyle.Raised));
 
         Assert.Equal(global::System.Drawing.SystemColors.Control.R, viaAll.GetPixel(15, 15).R);
-        Assert.Equal(viaAll.GetPixel(15, 15), viaDefault.GetPixel(15, 15));
+        Assert.NotEqual(viaAll.GetPixel(15, 15), viaDefault.GetPixel(15, 15));
+        Assert.False(IsInked(viaDefault, 15, 15));
     }
 
     [Fact]
