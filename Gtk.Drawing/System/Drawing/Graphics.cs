@@ -2684,11 +2684,19 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
     /// <summary>
     /// GDI+ without smoothing puts a pen of odd width on the pixels whose centre is the coordinate, so a one-pixel line at
     /// y = 10 is the row 10. Cairo centres the line on the coordinate itself, which would cover half of two rows, so the
-    /// stroke is shifted by half a pixel. With smoothing on, GDI+ and Cairo agree and nothing is shifted.
+    /// stroke is shifted by half a pixel. With smoothing on, GDI+ and Cairo agree and nothing is shifted. The shift is made in
+    /// user space, so it is only half a device pixel under a translation: a scaled or rotated transform (a zoom, a printer
+    /// page in hundredths of an inch) gets none.
     /// </summary>
     private double PixelCentreOffset(Pen pen)
     {
         if (_smoothingMode is SmoothingMode.AntiAlias or SmoothingMode.HighQuality)
+        {
+            return 0;
+        }
+
+        var m = this.context.Matrix;
+        if (Math.Abs(m.Xx - 1) > 1e-6 || Math.Abs(m.Yy - 1) > 1e-6 || Math.Abs(m.Xy) > 1e-6 || Math.Abs(m.Yx) > 1e-6)
         {
             return 0;
         }

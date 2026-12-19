@@ -73,4 +73,20 @@ public class GraphicsPixelAlignmentFunctionalTests
         Assert.NotEqual(Color.White.ToArgb(), bmp.GetPixel(30, 10).ToArgb());
         Assert.NotEqual(Color.White.ToArgb(), bmp.GetPixel(30, 9).ToArgb());
     }
+
+    [Fact]
+    public void DrawLine_UnderAScaleTransform_IsNotShiftedByAHalfUserUnit()
+    {
+        using var bmp = Render(g =>
+        {
+            g.ScaleTransform(2, 2);
+            g.DrawLine(new Pen(Color.Blue), 5, 10, 30, 10);
+        });
+
+        // The pen is 2 device pixels wide and centred on device row 20: rows 19 and 20, nothing on row 21.
+        Assert.Equal(Color.Blue.ToArgb(), bmp.GetPixel(30, 19).ToArgb());
+        Assert.Equal(Color.Blue.ToArgb(), bmp.GetPixel(30, 20).ToArgb());
+        Assert.Equal(Color.White.ToArgb(), bmp.GetPixel(30, 18).ToArgb());
+        Assert.Equal(Color.White.ToArgb(), bmp.GetPixel(30, 21).ToArgb());
+    }
 }
