@@ -126,15 +126,23 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
     /// <summary>
     /// Gets the horizontal resolution, in dots per inch.
     /// </summary>
-    public float DpiX => DefaultDpi;
+    public float DpiX => _unitsPerInch;
 
     /// <summary>
     /// Gets the vertical resolution, in dots per inch.
     /// </summary>
-    public float DpiY => DefaultDpi;
+    public float DpiY => _unitsPerInch;
 
     /// <summary>Screen DPI assumed for this surface (GDI+ reports the device DPI; 96 is the norm).</summary>
     private const float DefaultDpi = 96f;
+
+    /// <summary>
+    /// How many <see cref="GraphicsUnit.Display" /> units make an inch: 96 on a screen surface, 100 on a printer page,
+    /// where WinForms defines Display as 1/100 inch. Set by the print layer.
+    /// </summary>
+    private float _unitsPerInch = DefaultDpi;
+
+    internal void SetDisplayUnitsPerInch(float unitsPerInch) => _unitsPerInch = unitsPerInch;
 
     /// <summary>
     /// Gets or sets the interpolation mode used for scaling operations.
@@ -209,12 +217,12 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
     /// <summary>
     /// How many device pixels one unit of <paramref name="unit" /> covers at the default 96 dpi.
     /// </summary>
-    private static double PixelsPerUnit(GraphicsUnit unit) => unit switch
+    private double PixelsPerUnit(GraphicsUnit unit) => unit switch
     {
-        GraphicsUnit.Point => DefaultDpi / 72d,
-        GraphicsUnit.Inch => DefaultDpi,
-        GraphicsUnit.Document => DefaultDpi / 300d,
-        GraphicsUnit.Millimeter => DefaultDpi / 25.4d,
+        GraphicsUnit.Point => _unitsPerInch / 72d,
+        GraphicsUnit.Inch => _unitsPerInch,
+        GraphicsUnit.Document => _unitsPerInch / 300d,
+        GraphicsUnit.Millimeter => _unitsPerInch / 25.4d,
         _ => 1d
     };
 
@@ -2673,6 +2681,21 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
         }
     }
 
+    /// <summary>
+    /// GDI+ without smoothing puts a pen of odd width on the pixels whose centre is the coordinate, so a one-pixel line at
+    /// y = 10 is the row 10. Cairo centres the line on the coordinate itself, which would cover half of two rows, so the
+    /// stroke is shifted by half a pixel. With smoothing on, GDI+ and Cairo agree and nothing is shifted.
+    /// </summary>
+    private double PixelCentreOffset(Pen pen)
+    {
+        if (_smoothingMode is SmoothingMode.AntiAlias or SmoothingMode.HighQuality)
+        {
+            return 0;
+        }
+
+        return (long)Math.Max(1, Math.Round(pen.Width)) % 2 == 1 ? 0.5 : 0;
+    }
+
     internal void SetTranslateWithDifference(double x, double y)
     {
         this.context.Translate(diff_left + x, diff_top + y);
@@ -2976,9 +2999,10 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
             this.SetTranslateWithDifference(0, 0);
             this.SetSourcePen(pen, false);
             this.context.NewPath();
+            var offset = PixelCentreOffset(pen);
             foreach (var p in points)
             {
-                this.context.LineTo(p.X, p.Y);
+                this.context.LineTo(p.X + offset, p.Y + offset);
             }
 
             this.context.Stroke();
@@ -3301,7 +3325,8 @@ public sealed class Graphics : MarshalByRefObject, IDeviceContext, IDisposable
         this.SetTranslateWithDifference(0, 0);
         this.SetSourcePen(pen, isfill);
         this.context.NewPath();
-        this.context.Rectangle(x, y, width, height);
+        var offset = isfill ? 0 : PixelCentreOffset(pen);
+        this.context.Rectangle(x + offset, y + offset, width, height);
         if (isfill)
             this.context.Fill();
         else

@@ -116,7 +116,7 @@ public class ViewerInteractionFunctionalTests
 
         protected override void OnMouseUp(MouseEventArgs e) => Events.Add($"Up {e.Button} {e.X},{e.Y}");
 
-        protected internal override void OnClick(EventArgs e) => Events.Add("Click");
+        protected override void OnClick(EventArgs e) => Events.Add("Click");
     }
 
     [Fact]

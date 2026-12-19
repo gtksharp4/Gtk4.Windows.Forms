@@ -283,6 +283,12 @@ public partial class TreeNode : MarshalByRefObject, ICloneable, ISerializable
     }
 
     /// <summary>
+    /// Gets the bounds of the node's row in the client coordinates of its tree view, or an empty rectangle while the node
+    /// is not shown in a tree.
+    /// </summary>
+    public global::System.Drawing.Rectangle Bounds => TreeView?.GetNodeBounds(this) ?? global::System.Drawing.Rectangle.Empty;
+
+    /// <summary>
     /// Gets the nodes.
     /// </summary>
     /// <value>

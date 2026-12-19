@@ -175,6 +175,10 @@ public partial class Form : ContainerControl, IWin32Window
             // stays freely resizable, as a WinForms form is. Height only - constraining the width here also
             // perturbs the scroller's width negotiation.
             self.ContentArea.SetSizeRequest(-1, value.Height);
+            if (self.IsMapped && _clientShortfallApplied)
+            {
+                ResizeMappedWindow(value);
+            }
             // Until the shortfall is applied the window grows to this client height after opening; that is
             // compensation for the titlebar, not a resize, so anchored children must not follow it.
             if (!_clientShortfallApplied && !afterPositioning)
@@ -397,7 +401,7 @@ public partial class Form : ContainerControl, IWin32Window
             return null;
         }
 
-        return icon.Pixbuf ?? (icon.PixbufData != null ? new Gdk.Pixbuf(icon.PixbufData) : null);
+        return icon.Pixbuf;
     }
 
     /// <summary>
@@ -1530,6 +1534,42 @@ public partial class Form : ContainerControl, IWin32Window
 
         _clientShortfallApplied = true;
         content.SetSizeRequest(-1, -1);
+    }
+
+    /// <summary>
+    /// Resizes a window that is already on screen so its client area becomes <paramref name="client" />.
+    /// Gtk4 ignores a new default size for a mapped window, so the size is first requested of the content
+    /// (which grows the window) and, for a smaller target, the window is asked to shrink by presenting it
+    /// again at its new default size; the request is dropped once the client has reached the target.
+    /// </summary>
+    private void ResizeMappedWindow(Size client)
+    {
+        var content = self.ContentArea;
+        content.SetSizeRequest(client.Width, client.Height);
+        // The content-fit pass raised this minimum to what the controls needed when the form opened; the
+        // caller now decides the size, as a WinForms form can be made smaller than its content.
+        self.ScrolledView.MinContentHeight = 0;
+        var wasResizable = self.Resizable;
+        self.Resizable = false;
+        self.SetDefaultSize(client.Width, client.Height);
+        var attempts = 0;
+        GLib.Timeout.Add(30, () =>
+        {
+            if (IsDisposed || self.ContentArea == null)
+            {
+                return false;
+            }
+
+            if ((self.ContentArea.AllocatedWidth != client.Width || self.ContentArea.AllocatedHeight != client.Height)
+                && ++attempts < 100)
+            {
+                return true;
+            }
+
+            self.ContentArea.SetSizeRequest(-1, -1);
+            self.Resizable = wasResizable;
+            return false;
+        });
     }
 
     /// <summary>Whether the designed-client-size correction has already been applied to this window.</summary>

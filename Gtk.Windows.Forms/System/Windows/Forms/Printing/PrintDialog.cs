@@ -204,10 +204,6 @@ public sealed class PrintDialog : CommonDialog
         set;
     }
 
-    private PageSettings PageSettings => Document is null
-        ? PrinterSettings.DefaultPageSettings
-        : Document.DefaultPageSettings;
-
     /// <summary>
     /// Resets this instance.
     /// </summary>
@@ -248,6 +244,8 @@ public sealed class PrintDialog : CommonDialog
     {
         try
         {
+            using var job = Document is null ? null : new PrintJob(Document);
+            Exception? failure = null;
             var printOperation = new Gtk.PrintOperation
             {
                 DefaultPageSetup = Document?.PageSetup,
@@ -255,12 +253,64 @@ public sealed class PrintDialog : CommonDialog
                 ShowProgress = true,
                 UseFullPage = true
             };
-            printOperation.RequestPageSetup += PrintOperation_RequestPageSetup;
-            printOperation.DrawPage += PrintOperation_DrawPage;
-            printOperation.BeginPrint += PrintOperation_BeginPrint;
-            printOperation.EndPrint += PrintOperation_EndPrint;
+
+            // GTK needs the page count before it prints, so BeginPrint records every page (QueryPageSettings and PrintPage
+            // run once per page until HasMorePages is false) and draw-page replays the recordings.
+            printOperation.BeginPrint += (_, _) =>
+            {
+                try
+                {
+                    if (job is null)
+                    {
+                        printOperation.NPages = 1;
+                        return;
+                    }
+
+                    job.Record();
+                    if (job.Pages.Count == 0)
+                    {
+                        printOperation.NPages = 1;
+                        printOperation.Cancel();
+                        return;
+                    }
+
+                    printOperation.NPages = job.Pages.Count;
+                }
+                catch (Exception ex)
+                {
+                    // An exception must not escape into the GLib callback.
+                    failure = ex;
+                    printOperation.NPages = 1;
+                    printOperation.Cancel();
+                }
+            };
+            printOperation.RequestPageSetup += (_, args) =>
+            {
+                if (job is null || args.PageNr >= job.Pages.Count)
+                {
+                    return;
+                }
+
+                var settings = job.Pages[args.PageNr].Settings;
+                var paper = settings.PaperSize;
+                args.Setup.PaperSize = new Gtk.PaperSize($"custom_{paper.Width}x{paper.Height}", paper.PaperName ?? "Custom", paper.Width / 100d, paper.Height / 100d, Unit.Inch);
+                args.Setup.Orientation = settings.Landscape ? PageOrientation.Landscape : PageOrientation.Portrait;
+            };
+            printOperation.DrawPage += (_, args) =>
+            {
+                if (job is null || args.PageNr >= job.Pages.Count)
+                {
+                    return;
+                }
+
+                using var cr = args.Context.CairoContext;
+                cr.SetSourceSurface(job.Pages[args.PageNr].Surface, 0, 0);
+                cr.Paint();
+            };
+            printOperation.EndPrint += (_, _) => job?.End();
             printOperation.Preview += PrintOperation_Preview;
             var window = Gtk.Window.ListToplevels().LastOrDefault(o => o is FormBase && o.IsActive);
+            Gtk.PrintOperationResult result;
             if (PrintToFile && AllowPrintToFile)
             {
                 var exportFileName = _printerSettings?.PrintFileName;
@@ -270,17 +320,22 @@ public sealed class PrintDialog : CommonDialog
                     exportFileName += ".pdf";
 
                 printOperation.ExportFilename = exportFileName;
-                var result = printOperation.Run(PrintOperationAction.Export, owner == null ? window : ((Form)owner).self);
-                return result != Gtk.PrintOperationResult.Cancel && result != Gtk.PrintOperationResult.Error;
+                result = printOperation.Run(PrintOperationAction.Export, owner == null ? window : ((Form)owner).self);
             }
             else
             {
                 // showDialog was ignored and the print dialog was always shown, so unattended printing
                 // blocked on a UI prompt. WinForms PrintDocument.Print() prints silently.
                 var action = showDialog ? PrintOperationAction.PrintDialog : PrintOperationAction.Print;
-                var result = printOperation.Run(action, owner == null ? window : ((Form)owner).self);
-                return result != Gtk.PrintOperationResult.Cancel && result != Gtk.PrintOperationResult.Error;
+                result = printOperation.Run(action, owner == null ? window : ((Form)owner).self);
             }
+
+            if (failure != null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+            }
+
+            return result != Gtk.PrintOperationResult.Cancel && result != Gtk.PrintOperationResult.Error;
         }
         catch (Exception ex)
         {
@@ -320,46 +375,8 @@ public sealed class PrintDialog : CommonDialog
         messageDialog.Destroy();
     }
 
-    private void PrintOperation_BeginPrint(object o, BeginPrintArgs args)
-    {
-        _printDocument?.OnBeginPrint(new PrintEventArgs());
-        var oper = (Gtk.PrintOperation)o;
-        oper.RenderPage(0);
-    }
-
-    private void PrintOperation_DrawPage(object o, DrawPageArgs args)
-    {
-        var oper = (Gtk.PrintOperation)o;
-        var setup = args.Context.PageSetup;
-        using (var cr = args.Context.CairoContext)
-        {
-            //document size(794,1123)px
-            var pxscale = 0.75;
-            var top = (int)Math.Round(setup.GetTopMargin(oper.Unit) / pxscale, 0);
-            var left = (int)Math.Round(setup.GetLeftMargin(oper.Unit) / pxscale, 0);
-            var right = (int)Math.Round(setup.GetRightMargin(oper.Unit) / pxscale, 0);
-            var bottom = (int)Math.Round(setup.GetBottomMargin(oper.Unit) / pxscale, 0);
-            var width = (int)Math.Round(setup.GetPaperWidth(oper.Unit) / pxscale, 0); //page<paper
-            var height = (int)Math.Round(setup.GetPaperHeight(oper.Unit) / pxscale, 0);
-
-            cr.Scale(pxscale, pxscale);
-            cr.Translate(0, 0);
-            _printDocument?.OnPrintPage(new PrintPageEventArgs(new Drawing.Graphics(cr, new Gdk.Rectangle(0, 0, width, height)), new Drawing.Rectangle(left, top, width - left - right, height - top - bottom), new Drawing.Rectangle(0, 0, width, height), PageSettings));
-        }
-    }
-
-    private void PrintOperation_EndPrint(object o, EndPrintArgs args)
-    {
-        _printDocument?.OnEndPrint(new PrintEventArgs());
-    }
-
     private void PrintOperation_Preview(object o, PreviewArgs args)
     {
         args.Preview.RenderPage(0);
-    }
-
-    private void PrintOperation_RequestPageSetup(object o, RequestPageSetupArgs args)
-    {
-        _printDocument?.OnQueryPageSettings(new QueryPageSettingsEventArgs(PageSettings));
     }
 }

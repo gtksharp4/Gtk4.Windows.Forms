@@ -878,6 +878,8 @@ public class Binding
         }
     }
 
+    internal void RaiseBindingComplete(BindingCompleteEventArgs e) => OnBindingComplete(e);
+
     /// <summary>
     /// Raises the
     /// <see cref="T:System.Windows.Forms.Binding.BindingComplete" /> event.
@@ -886,7 +888,7 @@ public class Binding
     /// A
     /// <see cref="T:System.Windows.Forms.BindingCompleteEventArgs" />  that contains the event data.
     /// </param>
-    protected internal virtual void OnBindingComplete(BindingCompleteEventArgs e)
+    protected virtual void OnBindingComplete(BindingCompleteEventArgs e)
     {
         if (!_inOnBindingComplete)
         {

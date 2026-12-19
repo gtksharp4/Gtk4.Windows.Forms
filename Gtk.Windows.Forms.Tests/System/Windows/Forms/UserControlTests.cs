@@ -95,7 +95,7 @@ public class UserControlTests
         form.Load += (s, e) =>
         {
             // Trigger manually since GTK may not always invoke it automatically
-            control.OnLoad(EventArgs.Empty);
+            control.RaiseLoad(EventArgs.Empty);
             form.Close();
         };
 

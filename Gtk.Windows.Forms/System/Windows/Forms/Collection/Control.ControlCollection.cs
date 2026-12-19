@@ -350,13 +350,34 @@ public partial class Control
             {
                 for (int i = 0; i < InnerList.Count; i++)
                 {
-                    if (InnerList[i] is Control child && child.Controls != null)
+                    if (InnerList[i] is Control child)
                     {
-                        foreach (var found in child.Controls.Find(key, true))
+                        // The panels of a SplitContainer and the pages of a TabControl are children in WinForms, but this
+                        // layer keeps them outside the Controls collection of the container.
+                        foreach (var inner in GetHostedChildren(child))
                         {
-                            if (found != null)
+                            if (string.Equals(inner.Name, key, StringComparison.OrdinalIgnoreCase))
                             {
-                                results.Add(found);
+                                results.Add(inner);
+                            }
+
+                            foreach (var found in inner.Controls.Find(key, true))
+                            {
+                                if (found != null)
+                                {
+                                    results.Add(found);
+                                }
+                            }
+                        }
+
+                        if (child.Controls != null)
+                        {
+                            foreach (var found in child.Controls.Find(key, true))
+                            {
+                                if (found != null)
+                                {
+                                    results.Add(found);
+                                }
                             }
                         }
                     }
@@ -364,6 +385,19 @@ public partial class Control
             }
 
             return results.ToArray();
+        }
+
+        private static IEnumerable<Control> GetHostedChildren(Control container)
+        {
+            switch (container)
+            {
+                case SplitContainer split:
+                    return new Control[] { split.Panel1, split.Panel2 };
+                case TabControl tabs:
+                    return tabs.Controls.ToArray();
+                default:
+                    return Array.Empty<Control>();
+            }
         }
 
         public virtual int IndexOfKey(string? key)
@@ -575,7 +609,9 @@ public partial class Control
                 }
                 if (_ownerControl is Gtk.Overlay lay)
                 {
-                    if (item is StatusStrip statusbar)
+                    // The status strip of a form lives in the window's content area; any other container (a user
+                    // control) lays it out as an ordinary docked child.
+                    if (item is StatusStrip statusbar && _owner is Form)
                     {
                         if (_owner is Form form)
                         {

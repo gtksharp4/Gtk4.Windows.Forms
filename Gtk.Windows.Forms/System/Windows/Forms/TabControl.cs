@@ -292,7 +292,7 @@ public partial class TabControl : ContainerControl
     /// <summary>
     /// Raises the DrawItem event.
     /// </summary>
-    protected internal virtual void OnDrawItem(System.Windows.Forms.DrawItemEventArgs e)
+    protected virtual void OnDrawItem(System.Windows.Forms.DrawItemEventArgs e)
     {
         DrawItem?.Invoke(this, e);
     }

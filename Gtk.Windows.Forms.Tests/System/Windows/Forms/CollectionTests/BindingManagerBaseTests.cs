@@ -34,7 +34,7 @@ public class BindingManagerBaseTests
 
         sut.Bindings.Add(binding);
 
-        binding.OnBindingComplete(new BindingCompleteEventArgs(binding, BindingCompleteState.Success,
+        binding.RaiseBindingComplete(new BindingCompleteEventArgs(binding, BindingCompleteState.Success,
             BindingCompleteContext.ControlUpdate, null));
 
         Assert.True(called);
@@ -64,7 +64,7 @@ public class BindingManagerBaseTests
         sut.Bindings.Add(binding);
         sut.Bindings.Remove(binding);
 
-        binding.OnBindingComplete(new BindingCompleteEventArgs(binding, BindingCompleteState.Success,
+        binding.RaiseBindingComplete(new BindingCompleteEventArgs(binding, BindingCompleteState.Success,
             BindingCompleteContext.ControlUpdate, null));
 
         Assert.False(called);

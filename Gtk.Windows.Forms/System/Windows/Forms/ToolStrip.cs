@@ -55,7 +55,17 @@ public partial class ToolStrip : ScrollableControl
     {
         toolStripItemCollection = new ToolStripItemCollection(this);
         WireActivateCurrent();
+        if (DefaultDock != DockStyle.None)
+        {
+            Dock = DefaultDock;
+        }
     }
+
+    /// <summary>
+    /// Gets the edge the strip docks to unless <see cref="Control.Dock" /> says otherwise: the top, as in WinForms. A
+    /// designer stores <c>Dock</c> only when it differs from this value, so a strip without one belongs at the top.
+    /// </summary>
+    protected virtual DockStyle DefaultDock => DockStyle.Top;
 
     /// <summary>
     /// Bridges the backing widget's activation to the WinForms event surface. Gtk4 removed Gtk.MenuBar and
@@ -211,7 +221,7 @@ public partial class ToolStrip : ScrollableControl
     /// <summary>
     /// Raises the Click event.
     /// </summary>
-    protected internal override void OnClick(System.EventArgs e)
+    protected override void OnClick(System.EventArgs e)
     {
         Click?.Invoke(this, e);
     }

@@ -1694,9 +1694,21 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual Padding Margin
     {
-        get;
-        set;
+        get => _margin;
+        set
+        {
+            if (_margin.Equals(value))
+            {
+                return;
+            }
+
+            _margin = value;
+            OnMarginChanged(EventArgs.Empty);
+        }
     }
+
+    private Padding _margin;
+    private Padding _padding;
 
     /// <summary>
     /// Gets or sets the maximum size the control can be resized to.
@@ -1780,8 +1792,17 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual Padding Padding
     {
-        get;
-        set;
+        get => _padding;
+        set
+        {
+            if (_padding.Equals(value))
+            {
+                return;
+            }
+
+            _padding = value;
+            OnPaddingChanged(EventArgs.Empty);
+        }
     }
 
     /// <summary>
@@ -3632,6 +3653,9 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         ChangeUICues?.Invoke(this, e);
     }
 
+    /// <summary>Raises <see cref="OnClick" /> for tests and for callers in the library, since WinForms makes it protected.</summary>
+    internal void RaiseOnClick(EventArgs e) => OnClick(e);
+
     /// <summary>
     /// Raises the
     /// <see cref="T:System.Windows.Forms.Control.Click" /> event.
@@ -3641,7 +3665,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// <see cref="T:System.EventArgs" /> instance containing the event data.
     /// </param>
     [EditorBrowsable(EditorBrowsableState.Advanced)]
-    protected internal virtual void OnClick(EventArgs e)
+    protected virtual void OnClick(EventArgs e)
     {
         Click?.Invoke(this, e);
     }
@@ -4307,7 +4331,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
                 {
                     if (!Directory.Exists(imgdir))
                         Directory.CreateDirectory(imgdir);
-                    using var imagepixbuf = new Gdk.Pixbuf(this._image.PixbufData);
+                    var imagepixbuf = this._image.Pixbuf!;
                     // Encode via SaveToBuffer + managed write, not Gdk.Pixbuf.Save(filename): the native PNG
                     // file saver segfaults on the macOS Quartz/arm64 runtime (same cause as Image.Save).
                     File.WriteAllBytes(imguri, imagepixbuf.SaveToBuffer("png"));
@@ -4362,7 +4386,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
                     var bgimguri = $"{imgdir}/{widget.Name}_bgimage.png";
                     if (!File.Exists(bgimguri))
                     {
-                        var bgpixbuf = new Gdk.Pixbuf(this._backgroundImage.PixbufData);
+                        var bgpixbuf = this._backgroundImage.Pixbuf!;
                         bgpixbuf.Savev(bgimguri, "png", new string[] { }, new string[] { });
                     }
                     style.AppendFormat(",url(\"{0}\") repeat", ToCssUri(bgimguri));
@@ -4373,7 +4397,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
             }
             else if (this._backgroundImage != null && this._backgroundImage.PixbufData != null)
             {
-                var bgpixbuf = new Gdk.Pixbuf(this._backgroundImage.PixbufData);
+                var bgpixbuf = this._backgroundImage.Pixbuf!;
                 var bgimgdir = Path.Combine("Resources", widget.Name).Replace("\\", "/");
                 var bgimguri = $"{bgimgdir}/{widget.Name}_bgimage.png";
                 if (!File.Exists(bgimguri))
@@ -4998,7 +5022,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         _ => MouseButtons.None,
     };
 
-    private static Keys MapGtkKey(uint keyval, uint keycode, Gdk.ModifierType state, out int mappedChar)
+    internal static Keys MapGtkKey(uint keyval, uint keycode, Gdk.ModifierType state, out int mappedChar)
     {
         var gkey = (Gdk.Key)keyval;
         var keys = (Keys)keycode;

@@ -82,6 +82,13 @@ public partial class Control
     /// </remarks>
     private Size LayoutClientSize() => RealLayoutClientSize() ?? new Size(Width, Height);
 
+    /// <summary>
+    /// Whether <paramref name="entry" /> is a status strip of a <see cref="Form" />, which lives in the window's content area and
+    /// is not part of this container's overlay. The status strip of any other container, a user control for example, is an
+    /// ordinary docked child.
+    /// </summary>
+    private bool IsWindowStatusStrip(object? entry) => entry is StatusStrip && this is Form;
+
     /// <summary>The overlay's real allocation, or <see langword="null" /> while it has none.</summary>
     private Size? RealLayoutClientSize()
     {
@@ -92,7 +99,7 @@ public partial class Control
             {
                 // A StatusStrip lives in the window's content area, not in this overlay (see LayoutChildren).
                 if (entry is Control child
-                    && entry is not StatusStrip
+                    && !IsWindowStatusStrip(entry)
                     && child.Widget?.Parent is Gtk.Overlay overlay
                     && overlay.AllocatedWidth > 1
                     && overlay.AllocatedHeight > 1)
@@ -267,7 +274,7 @@ public partial class Control
             || child._anchorBaselineKind != AnchorBaselineKind.None
             || child.Widget == null
             || child.Dock != DockStyle.None
-            || child is StatusStrip
+            || IsWindowStatusStrip(child)
             || !TryGetLayoutBaseline(out var size, out var kind))
         {
             return;
@@ -523,6 +530,9 @@ public partial class Control
         {
             _inLayoutPass = false;
         }
+
+        // WinForms lays the children out before it raises Resize, so a handler already sees their new sizes.
+        RaiseResizeIfSizeChanged();
     }
 
     /// <summary>The first child control that has a widget, visible or not (the pass's handle on the overlay).</summary>
@@ -532,7 +542,7 @@ public partial class Control
         {
             foreach (var entry in controls)
             {
-                if (entry is Control { Widget: not null } child && entry is not StatusStrip)
+                if (entry is Control { Widget: not null } child && !IsWindowStatusStrip(entry))
                 {
                     return child;
                 }
@@ -592,7 +602,7 @@ public partial class Control
             // drive the whole pass off the wrong overlay's (tiny) allocation, and (b) stamp margins/sizes
             // meant for this overlay's coordinate space onto a widget in another container - which collapsed
             // the real content once the strip became visible. Skip it; the content area positions it.
-            if (entry is StatusStrip)
+            if (IsWindowStatusStrip(entry))
             {
                 continue;
             }
@@ -904,5 +914,44 @@ public partial class Control
         {
             widget.SetSizeRequest(requestedWidth, requestedHeight);
         }
+
+        // A container reports its new size once its own children are laid out (see PerformDockAnchorLayout),
+        // which GTK triggers by allocating it; only a control without children is reported here.
+        if (Controls is not { Count: > 0 })
+        {
+            RaiseResizeIfSizeChanged();
+        }
+    }
+
+    private Size _reportedSize;
+
+    private bool _reportedSizeKnown;
+
+    /// <summary>
+    /// Raises <c>Resize</c>, <c>SizeChanged</c> and <c>ClientSizeChanged</c> when the control's size differs
+    /// from the one last reported. GTK has no per-widget size signal, so the layout pass - which is what
+    /// resizes docked and anchored children, and runs again whenever a container is re-allocated - is the
+    /// place that notices. The first size seen is only recorded, as it is the starting point, not a change.
+    /// </summary>
+    internal void RaiseResizeIfSizeChanged()
+    {
+        var current = new Size(Width, Height);
+        if (!_reportedSizeKnown)
+        {
+            _reportedSize = current;
+            _reportedSizeKnown = true;
+
+            return;
+        }
+
+        if (current == _reportedSize)
+        {
+            return;
+        }
+
+        _reportedSize = current;
+        OnResize(EventArgs.Empty);
+        OnSizeChanged(EventArgs.Empty);
+        OnClientSizeChanged(EventArgs.Empty);
     }
 }

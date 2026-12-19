@@ -490,6 +490,19 @@ public partial class TreeView : ScrollableControl
         return self.TreeView.GetRowExpanded(_store.GetPath(node.TreeIter));
     }
 
+    internal global::System.Drawing.Rectangle GetNodeBounds(TreeNode node)
+    {
+        if (node.TreeIter.Equals(Gtk.TreeIter.Zero))
+        {
+            return global::System.Drawing.Rectangle.Empty;
+        }
+
+        var path = _store.GetPath(node.TreeIter);
+        var area = self.TreeView.GetBackgroundArea(path, self.TreeView.GetColumn(0));
+        self.TreeView.ConvertBinWindowToWidgetCoords(area.X, area.Y, out var x, out var y);
+        return new global::System.Drawing.Rectangle(x, y, area.Width, area.Height);
+    }
+
     internal bool GetNodeSelected(TreeNode node)
     {
         var treePaths = self.TreeView.Selection.GetSelectedRows();

@@ -15,7 +15,7 @@ public class LinkLabelClickDispatchFunctionalTests
         public LinkLabelLinkClickedEventArgs? LastArgs { get; private set; }
         public bool CallBase { get; set; } = true;
 
-        protected internal override void OnLinkClicked(LinkLabelLinkClickedEventArgs e)
+        protected override void OnLinkClicked(LinkLabelLinkClickedEventArgs e)
         {
             Calls++;
             LastArgs = e;

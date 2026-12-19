@@ -31,6 +31,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Gtk.Drawing\Gtk.Drawing.csproj" Aliases="gtk" />
     <ProjectReference Include="..\Gtk.Windows.Forms\Gtk.Windows.Forms.csproj" />
+    <ProjectReference Include="..\Gtk.Windows.Forms.Automation\Gtk.Windows.Forms.Automation.csproj" />
     <!-- Deploys the displacing System.Resources.Extensions (AssemblyVersion 99.0.0.0) so the GTK ResX
          reader is used instead of Microsoft's BinaryFormatter-based one, matching the sample apps. Without
          it, image/Bitmap resources throw "Cannot read resources that depend on serialization." -->
