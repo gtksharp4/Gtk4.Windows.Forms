@@ -1,4 +1,4 @@
-﻿extern alias gtk;
+extern alias gtk;
 #pragma warning disable CS0612
 
 using System.Diagnostics;

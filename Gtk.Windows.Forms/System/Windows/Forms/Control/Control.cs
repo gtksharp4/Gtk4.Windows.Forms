@@ -73,6 +73,10 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     private BorderStyle _BorderStyle;
 
     private Cursor? _Cursor;
+    private bool _useWaitCursor;
+
+    // True while a form seeds keyboard focus into its first child (see ControlCollection.OwnerContainer_Mapped).
+    internal static bool SeedingFocus;
 
     private DockStyle _dock;
 
@@ -1274,7 +1278,24 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual Cursor? Cursor
     {
-        // As in WinForms: the control's own cursor, else its DefaultCursor, else the parent's, else the arrow.
+        // As in WinForms: the wait cursor while UseWaitCursor is set, else the control's own cursor, else its DefaultCursor, else the parent's, else the arrow.
+        get => _useWaitCursor ? Cursors.WaitCursor : CursorWithoutWait;
+        set
+        {
+            var previous = CursorWithoutWait;
+            _Cursor = value;
+            // While UseWaitCursor is set the resolved cursor is the wait cursor before and after, so as in WinForms
+            // (which compares resolved cursors) nothing changes for the observer and no event is raised.
+            if (!_useWaitCursor && !Equals(previous, value))
+            {
+                OnCursorChanged(EventArgs.Empty);
+            }
+        }
+    }
+
+    // The cursor the control would show without UseWaitCursor: its own, else its DefaultCursor, else the parent's, else the arrow.
+    private Cursor CursorWithoutWait
+    {
         get
         {
             if (_Cursor != null)
@@ -1289,15 +1310,6 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
             }
 
             return _parent?.Cursor ?? Cursors.Default;
-        }
-        set
-        {
-            var previous = Cursor;
-            _Cursor = value;
-            if (!Equals(previous, value))
-            {
-                OnCursorChanged(EventArgs.Empty);
-            }
         }
     }
 
@@ -2033,8 +2045,26 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual bool UseWaitCursor
     {
-        get;
-        set;
+        get => _useWaitCursor;
+        set
+        {
+            // As in WinForms the value is passed on to the children that exist now (not to those added later), and
+            // CursorChanged is not raised: the wait cursor is shown over the control and its children.
+            if (_useWaitCursor == value)
+            {
+                return;
+            }
+
+            _useWaitCursor = value;
+            SetCursorStyle();
+            if (Controls is { } children)
+            {
+                foreach (Control child in children)
+                {
+                    child.UseWaitCursor = value;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -4827,34 +4857,35 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         var widget = this.Widget;
         if (widget != null && widget.IsRealized)
         {
-            if (_Cursor == null)
+            var shown = _useWaitCursor ? Cursors.WaitCursor : _Cursor;
+            if (shown == null)
             {
                 if (widget.Cursor != null)
                     widget.Cursor = null;
             }
-            else if (!string.IsNullOrEmpty(_Cursor.GdkCursorName))
+            else if (!string.IsNullOrEmpty(shown.GdkCursorName))
             {
                 // Gtk4 removed Gdk.CursorType and the pixbuf cursor ctors; stock cursors map to a Gtk4 named
                 // cursor (see Cursor.GdkCursorName), applied directly with no image decoding.
                 try
                 {
-                    widget.Cursor = new Gdk.Cursor(_Cursor.GdkCursorName, null);
+                    widget.Cursor = new Gdk.Cursor(shown.GdkCursorName, null);
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.GtkLogger.Debug($"Unable to set named cursor '{_Cursor.GdkCursorName}'", ex);
+                    System.Diagnostics.GtkLogger.Debug($"Unable to set named cursor '{shown.GdkCursorName}'", ex);
                     widget.Cursor = null;
                 }
             }
-            else if (_Cursor.CursorPixbuf != null)
+            else if (shown.CursorPixbuf != null)
             {
                 // Image-backed custom cursor: Gtk4 cursors are texture-backed, so wrap the decoded pixbuf in a
                 // Gdk.Texture and build the cursor from it at the control's hotspot (gdk_texture_new_for_pixbuf
                 // + gdk_cursor_new_from_texture).
                 try
                 {
-                    var texture = new Gdk.Texture(_Cursor.CursorPixbuf);
-                    widget.Cursor = new Gdk.Cursor(texture, _Cursor.HotSpot.X, _Cursor.HotSpot.Y, null);
+                    var texture = new Gdk.Texture(shown.CursorPixbuf);
+                    widget.Cursor = new Gdk.Cursor(texture, shown.HotSpot.X, shown.HotSpot.Y, null);
                 }
                 catch (Exception ex)
                 {
@@ -4993,7 +5024,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
             WidgetRealized = true;
             InitStyle(realizedWidget);
             // A cursor assigned before the widget existed (the usual designer order) had nowhere to go then.
-            if (_Cursor != null)
+            if (_Cursor != null || _useWaitCursor)
             {
                 SetCursorStyle();
             }

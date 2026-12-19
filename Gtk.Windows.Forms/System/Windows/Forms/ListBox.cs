@@ -1131,13 +1131,56 @@ public partial class ListBox : ListControl
         //}
     }
 
+    // The rows (not their indices, which move when items are inserted) selected by the application or the user, as of the last change that was not GTK moving focus.
+    private readonly HashSet<Gtk.ListBoxRow> _lastSelection = new();
+    private bool _restoringSelection;
+
     private void ListBox_SelectedRowsChanged(object sender, EventArgs e)
     {
+        if (_restoringSelection)
+        {
+            return;
+        }
+
+        if (SeedingFocus)
+        {
+            // GTK selects the row it gives the initial focus to; WinForms has no selection until one is made.
+            RestoreLastSelection();
+            return;
+        }
+
+        _lastSelection.Clear();
+        foreach (Gtk.ListBoxRow row in self.ListBox.SelectedRows)
+        {
+            _lastSelection.Add(row);
+        }
+
         if (self.ListBox.IsVisible)
         {
             OnSelectedIndexChanged(e);
             OnSelectedValueChanged(e);
             OnSelectedItemChanged(e);
+        }
+    }
+
+    private void RestoreLastSelection()
+    {
+        _restoringSelection = true;
+        try
+        {
+            self.ListBox.UnselectAll();
+            foreach (var row in _lastSelection)
+            {
+                // Rows are remembered by reference, so inserting or removing items does not shift the selection.
+                if (row.Parent == self.ListBox)
+                {
+                    self.ListBox.SelectRow(row);
+                }
+            }
+        }
+        finally
+        {
+            _restoringSelection = false;
         }
     }
 

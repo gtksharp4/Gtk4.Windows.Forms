@@ -220,6 +220,18 @@ public sealed class PrintDialog : CommonDialog
         ShowNetwork = true;
     }
 
+    internal static Gtk.PrintSettings CreateGtkPrintSettings(PrinterSettings printerSettings)
+    {
+        var settings = new Gtk.PrintSettings();
+        // GTK prints to the printer named by the "printer" key (the default printer when it is not set).
+        if (!string.IsNullOrWhiteSpace(printerSettings.PrinterName))
+        {
+            settings.Printer = printerSettings.PrinterName;
+        }
+
+        return settings;
+    }
+
     /// <summary>
     /// Runs the print.
     /// </summary>
@@ -251,7 +263,8 @@ public sealed class PrintDialog : CommonDialog
                 DefaultPageSetup = Document?.PageSetup,
                 Unit = Unit.Points,
                 ShowProgress = true,
-                UseFullPage = true
+                UseFullPage = true,
+                PrintSettings = CreateGtkPrintSettings(PrinterSettings)
             };
 
             // GTK needs the page count before it prints, so BeginPrint records every page (QueryPageSettings and PrintPage
