@@ -18,8 +18,6 @@ public class ToolStripButton : ToolStripItem
 
     private CheckState _checkState = CheckState.Unchecked;
 
-    private CheckState _prevCheckState = CheckState.Unchecked;
-
     /// <summary>
     /// Occurs when checked changed.
     /// </summary>
@@ -131,6 +129,70 @@ public class ToolStripButton : ToolStripItem
     {
         get;
         set;
+    }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the button is pressed in.
+    /// </summary>
+    public override bool Checked
+    {
+        get => _checkState != CheckState.Unchecked;
+        set
+        {
+            if (value != Checked)
+            {
+                CheckState = value ? CheckState.Checked : CheckState.Unchecked;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the check state. Raises <see cref="CheckedChanged"/> when <see cref="Checked"/> changes
+    /// and <see cref="CheckStateChanged"/> when the state changes, as WinForms does.
+    /// </summary>
+    public override CheckState CheckState
+    {
+        get => _checkState;
+        set
+        {
+            if (value == _checkState)
+            {
+                return;
+            }
+
+            var wasChecked = Checked;
+            _checkState = value;
+            self.Checked = value != CheckState.Unchecked;
+            self.CheckState = value;
+            if (self.Checked)
+            {
+                self.SetStateFlags(Gtk.StateFlags.Checked, false);
+            }
+            else
+            {
+                self.UnsetStateFlags(Gtk.StateFlags.Checked);
+            }
+
+            if (wasChecked != Checked)
+            {
+                OnCheckedChanged(EventArgs.Empty);
+            }
+
+            OnCheckStateChanged(EventArgs.Empty);
+        }
+    }
+
+    /// <summary>
+    /// Raises the Click event, first toggling <see cref="Checked"/> when <see cref="CheckOnClick"/> is set.
+    /// </summary>
+    protected override void OnClick(EventArgs e)
+    {
+        if (CheckOnClick)
+        {
+            Checked = !Checked;
+        }
+
+        base.OnClick(e);
     }
 
     /// <summary>
