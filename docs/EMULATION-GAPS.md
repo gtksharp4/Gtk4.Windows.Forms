@@ -136,6 +136,17 @@ Found while hosting `PdfViewerControl` and `PageViewer` (Phase 4, steps 1 and 2)
 - **`FormStartPosition.CenterScreen` is a no-op on Wayland** (the X11 path was taken on a Wayland display and crashed the process); X11, Win32 and macOS are unchanged.
 - **A docked status strip reports `Bounds` one pixel off** from WinForms.
 
+Found while running the forms, the color controls and the dialogs (Phase 4, steps 3 to 5); fixed unless listed as a deviation:
+
+- **`Control.Invoke`/`BeginInvoke` of an `EventHandler` without arguments** passes the control and `EventArgs.Empty`, as WinForms does.
+- **`RadioButton.CheckedChanged` is raised for both buttons of a group.** GTK unchecks the previously checked button before it checks the new one, so a handler that reads the group sees the old button unchecked first; WinForms raises the unchecking event after the check.
+- **`Control.Font` is never null**: the ambient font of the parent or the default font. `FontChanged` is not propagated to children when the parent font changes.
+- **`ClientSize` of a control that is not a form equals its `Size`** (no non-client area), and assigning it resizes the control.
+- **`Resize`/`SizeChanged` are raised synchronously, once per change, when `Width`, `Height` or `Size` is assigned**; the layout pass raises them for the other changes.
+- **A modal form ends when `DialogResult` is assigned**, and `Show(owner)` takes the form of a control passed as owner.
+- **`ControlPaint.DrawBorder3D` without sides draws the four edges** and leaves the interior alone.
+- **`PrintDocument.Print()` honours `PrinterSettings.PrintToFile`**: it writes a PDF (the PrintOperation export action) to `PrintFileName`, whatever the extension; GTK appends nothing, but the content is always PDF, not the printer's native format.
+
 ## 3. Open — not yet measured against WinForms
 
 Genuinely unfinished, distinct from the deliberate deviations above.
