@@ -26,6 +26,11 @@ public partial class TextBox : TextBoxBase
     private readonly TextBoxWidget widget = new();
     private bool multiline;
     private int maxLength;
+    private bool _assigningText;
+    private string _lastText = string.Empty;
+    private char _passwordChar;
+    private bool _useSystemPasswordChar;
+    private bool _acceptsReturn;
 
     /// <summary>
     /// Occurs when a key is pressed while the control has focus.
@@ -60,6 +65,9 @@ public partial class TextBox : TextBoxBase
         multilineSelf.Vexpand = true;
         multilineSelf.TextView.Buffer.Changed += MultilineSelf_Changed;
         multilineSelf.TextView.WrapMode = Gtk.WrapMode.WordChar;
+        var enterKey = new Gtk.EventControllerKey { PropagationPhase = Gtk.PropagationPhase.Capture };
+        enterKey.KeyPressed += (o, a) => a.RetVal = HandleEnterKey(a.Keyval, a.State);
+        multilineSelf.TextView.AddController(enterKey);
         // Gtk 4: this per-control raw-event handler used a removed *EventArgs type; control-specific
         // input is re-wired via event controllers / native signals and verified at runtime (migration #11).
     }
@@ -106,16 +114,10 @@ public partial class TextBox : TextBoxBase
     /// </value>
     public int MaxLength
     {
-        get => multiline ? maxLength : self.MaxLength;
-        set
-        {
-            maxLength = Math.Max(0, value);
-            self.MaxLength = maxLength;
-            if (multiline && maxLength > 0 && Text.Length > maxLength)
-            {
-                multilineSelf.TextView.Buffer.Text = Text.Substring(0, maxLength);
-            }
-        }
+        // The limit applies to text the user enters only (see EnforceMaxLength): GtkEntry's own max length would
+        // also truncate a programmatic Text, which WinForms does not do, so it is not used.
+        get => maxLength;
+        set => maxLength = Math.Max(0, value);
     }
 
     /// <summary>
@@ -143,16 +145,26 @@ public partial class TextBox : TextBoxBase
             var currentText = Text;
             multiline = value;
 
-            if (multiline)
+            _assigningText = true;
+            try
             {
-                multilineSelf.TextView.Buffer.Text = currentText;
-                multilineSelf.TextView.Editable = !ReadOnly;
-                multilineSelf.TextView.WrapMode = WordWrap ? Gtk.WrapMode.WordChar : Gtk.WrapMode.None;
+                if (multiline)
+                {
+                    multilineSelf.TextView.Buffer.Text = currentText;
+                    multilineSelf.TextView.Editable = !ReadOnly;
+                    multilineSelf.TextView.WrapMode = WordWrap ? Gtk.WrapMode.WordChar : Gtk.WrapMode.None;
+                }
+                else
+                {
+                    self.Text = currentText;
+                }
             }
-            else
+            finally
             {
-                self.Text = currentText;
+                _assigningText = false;
             }
+
+            _lastText = currentText;
 
             widget.VisibleChildName = multiline ? "multiline" : "single-line";
             OnMultilineChanged(EventArgs.Empty);
@@ -167,8 +179,49 @@ public partial class TextBox : TextBoxBase
     /// </value>
     public virtual char PasswordChar
     {
-        get => self.InvisibleChar;
-        set { self.InvisibleChar = value; self.Visibility = false; }
+        get => _passwordChar;
+        set
+        {
+            _passwordChar = value;
+            ApplyPasswordMask();
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the text is masked with the system password character, which
+    /// takes precedence over <see cref="P:System.Windows.Forms.TextBox.PasswordChar" />.
+    /// </summary>
+    [DefaultValue(false)]
+    public bool UseSystemPasswordChar
+    {
+        get => _useSystemPasswordChar;
+        set
+        {
+            _useSystemPasswordChar = value;
+            ApplyPasswordMask();
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether pressing ENTER in a multiline text box creates a new line of text
+    /// even when the form has an accept button.
+    /// </summary>
+    [DefaultValue(false)]
+    public bool AcceptsReturn
+    {
+        get => _acceptsReturn;
+        set => _acceptsReturn = value;
+    }
+
+    private void ApplyPasswordMask()
+    {
+        var masked = _useSystemPasswordChar || _passwordChar != '\0';
+        if (masked)
+        {
+            self.InvisibleChar = _useSystemPasswordChar ? '\u25CF' : _passwordChar;
+        }
+
+        self.Visibility = !masked;
     }
 
     /// <summary>
@@ -318,14 +371,24 @@ public partial class TextBox : TextBoxBase
             SetTextCore(() =>
             {
                 var newText = value ?? string.Empty;
-                if (multiline)
+                _assigningText = true;
+                try
                 {
-                    multilineSelf.TextView.Buffer.Text = newText;
+                    if (multiline)
+                    {
+                        multilineSelf.TextView.Buffer.Text = newText;
+                    }
+                    else
+                    {
+                        self.Text = newText;
+                    }
                 }
-                else
+                finally
                 {
-                    self.Text = newText;
+                    _assigningText = false;
                 }
+
+                _lastText = Text;
             });
         }
     }
@@ -547,18 +610,72 @@ public partial class TextBox : TextBoxBase
         // TextChanged used to be suppressed while the widget was not visible, so bindings with
         // DataSourceUpdateMode.OnPropertyChanged (and any logic keyed on TextChanged before the
         // form is shown) never heard programmatic changes. WinForms raises it unconditionally.
+        if (!multiline && EnforceMaxLength(self.Text, self.Position, DeleteFromEntry))
+        {
+            return;
+        }
+
         OnTextChanged(EventArgs.Empty);
     }
 
     private void MultilineSelf_Changed(object sender, EventArgs e)
     {
-        if (maxLength > 0 && Text.Length > maxLength)
+        if (multiline && EnforceMaxLength(multilineSelf.TextView.Buffer.Text, multilineSelf.TextView.Buffer.CursorPosition, DeleteFromBuffer))
         {
-            multilineSelf.TextView.Buffer.Text = Text.Substring(0, maxLength);
             return;
         }
 
         OnTextChanged(EventArgs.Empty);
+    }
+
+    // Without AcceptsReturn, ENTER in a multiline box presses the form's accept button when there is one;
+    // otherwise (and with AcceptsReturn) the text view inserts its new line.
+    private bool HandleEnterKey(uint keyval, Gdk.ModifierType state)
+    {
+        const uint KeyReturn = 0xff0d;
+        const uint KeyKeypadEnter = 0xff8d;
+        if (!multiline || _acceptsReturn || (keyval != KeyReturn && keyval != KeyKeypadEnter)
+            || (state & Gdk.ModifierType.ControlMask) != 0)
+        {
+            return false;
+        }
+
+        if (FindForm()?.AcceptButton is not Control button)
+        {
+            return false;
+        }
+
+        button.PerformClick();
+        return true;
+    }
+
+    private void DeleteFromEntry(int start, int end) => self.DeleteText(start, end);
+
+    private void DeleteFromBuffer(int start, int end)
+    {
+        var buffer = multilineSelf.TextView.Buffer;
+        var startIter = buffer.GetIterAtOffset(start);
+        var endIter = buffer.GetIterAtOffset(end);
+        buffer.Delete(ref startIter, ref endIter);
+    }
+
+    // MaxLength limits what the user types or pastes, not a programmatic Text. After an edit that is not a Text
+    // assignment, the part of the insertion that does not fit (ending at the caret) is removed again; text that
+    // was already longer than the limit is left alone. Returns true when it removed text: the deletion raises
+    // the change that TextChanged is reported for.
+    private bool EnforceMaxLength(string text, int caret, Action<int, int> delete)
+    {
+        var previous = _lastText;
+        _lastText = text;
+        if (_assigningText || maxLength <= 0 || text.Length <= maxLength || text.Length <= previous.Length)
+        {
+            return false;
+        }
+
+        var excess = text.Length - Math.Max(previous.Length, maxLength);
+        var end = caret >= excess && caret <= text.Length ? caret : text.Length;
+        delete(end - excess, end);
+        return true;
     }
 
     private void Self_TextInserted(object o, TextInsertedArgs args)
