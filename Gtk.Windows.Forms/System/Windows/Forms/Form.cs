@@ -1567,16 +1567,17 @@ public partial class Form : ContainerControl, IWin32Window
 
         _mappedResizeActive = true;
         var content = self.ContentArea;
+        // The default size is the whole window, which on some backends includes a client-side-decoration titlebar.
+        // The window is already on screen, so that chrome is what it has beyond its client area; asking for the
+        // client size alone would leave the client short by it.
+        var windowWidth = client.Width + Math.Max(0, self.AllocatedWidth - content.AllocatedWidth);
+        var windowHeight = client.Height + Math.Max(0, self.AllocatedHeight - content.AllocatedHeight);
         content.SetSizeRequest(client.Width, client.Height);
         // The content-fit pass raised this minimum to what the controls needed when the form opened; the
         // caller now decides the size, as a WinForms form can be made smaller than its content.
         self.ScrolledView.MinContentHeight = 0;
         var wasResizable = self.Resizable;
         self.Resizable = false;
-        // The default size is the whole window, which on some backends includes a client-side-decoration
-        // titlebar. The chrome is not known up front, so it is learned from what the first attempt leaves short.
-        var windowWidth = client.Width;
-        var windowHeight = client.Height;
         self.SetDefaultSize(windowWidth, windowHeight);
         var attempts = 0;
         var stableTicks = 0;
@@ -1598,9 +1599,11 @@ public partial class Form : ContainerControl, IWin32Window
 
             stableTicks = actual == lastSize ? stableTicks + 1 : 0;
             lastSize = actual;
-            // A window still larger than asked is a resize that has not happened yet (it lags by several frames);
-            // one that settled smaller lost part of its size to chrome, so it is asked for that much more.
-            if (stableTicks >= 10 && corrections < 3 && (actual.Width < client.Width || actual.Height < client.Height))
+            // A window that has not reached the size asked for is a resize that has not happened yet (it lags by
+            // several frames, more on a slow display); one that reached it and still has a short client lost part of
+            // its size to chrome the measurement missed, so it is asked for that much more.
+            if (stableTicks >= 10 && corrections < 3 && self.AllocatedWidth >= windowWidth && self.AllocatedHeight >= windowHeight
+                && (actual.Width < client.Width || actual.Height < client.Height))
             {
                 corrections++;
                 stableTicks = 0;
@@ -1625,6 +1628,14 @@ public partial class Form : ContainerControl, IWin32Window
 
     private void FinishMappedResize(bool wasResizable)
     {
+        // Dropping the request lets a resizable window fall back to its default size, which is the whole window
+        // (titlebar included) as it was asked, not as it came out: the window would shrink by the height of its
+        // chrome and take the client area with it. The default is set to the size the window has reached first.
+        if (self.AllocatedWidth > 1 && self.AllocatedHeight > 1)
+        {
+            self.SetDefaultSize(self.AllocatedWidth, self.AllocatedHeight);
+        }
+
         self.ContentArea.SetSizeRequest(-1, -1);
         self.Resizable = wasResizable;
         _mappedResizeActive = false;
