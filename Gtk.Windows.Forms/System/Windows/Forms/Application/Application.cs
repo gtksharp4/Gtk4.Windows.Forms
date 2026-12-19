@@ -729,8 +729,12 @@ tooltip label {padding: 0px 10px; color: #555555;}
                 Directory.CreateDirectory(themepath);
             }
 
-            Gtk.Application.Init();
-            App = new Gtk.Application(Assembly.GetExecutingAssembly().GetName().Name, GLib.ApplicationFlags.None);
+            // On Windows a non-STA thread cannot host gtk_init (OleInitialize); this marshals it to a pumping STA thread.
+            System.Drawing.GtkRuntime.EnsureInitialized();
+            // GTK_WINFORMS_APPLICATION_ID lets a second process register next to a running one (the id is shared by every
+            // application built on this library; a second registration under it timed out against the first instance in a test).
+            App = new Gtk.Application(Environment.GetEnvironmentVariable("GTK_WINFORMS_APPLICATION_ID") is { Length: > 0 } applicationId
+                ? applicationId : Assembly.GetExecutingAssembly().GetName().Name, GLib.ApplicationFlags.None);
             App.Register(GLib.Cancellable.Current);
             App.Shutdown += App_Shutdown;
             var quitAction = new GLib.SimpleAction("quit", null);
