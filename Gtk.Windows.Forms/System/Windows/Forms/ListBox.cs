@@ -1131,8 +1131,8 @@ public partial class ListBox : ListControl
         //}
     }
 
-    // The rows selected by the application or the user, as of the last change that was not GTK moving focus.
-    private readonly HashSet<int> _lastSelection = new();
+    // The rows (not their indices, which move when items are inserted) selected by the application or the user, as of the last change that was not GTK moving focus.
+    private readonly HashSet<Gtk.ListBoxRow> _lastSelection = new();
     private bool _restoringSelection;
 
     private void ListBox_SelectedRowsChanged(object sender, EventArgs e)
@@ -1152,7 +1152,7 @@ public partial class ListBox : ListControl
         _lastSelection.Clear();
         foreach (Gtk.ListBoxRow row in self.ListBox.SelectedRows)
         {
-            _lastSelection.Add(row.Index);
+            _lastSelection.Add(row);
         }
 
         if (self.ListBox.IsVisible)
@@ -1169,9 +1169,10 @@ public partial class ListBox : ListControl
         try
         {
             self.ListBox.UnselectAll();
-            foreach (var index in _lastSelection)
+            foreach (var row in _lastSelection)
             {
-                if (self.ListBox.GetRowAtIndex(index) is { } row)
+                // Rows are remembered by reference, so inserting or removing items does not shift the selection.
+                if (row.Parent == self.ListBox)
                 {
                     self.ListBox.SelectRow(row);
                 }

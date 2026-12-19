@@ -20,7 +20,11 @@ public class PrintToNamedPrinterWindowsTests
     public void Print_ToAPrinterByName_UsesThatPrinterNotTheDefaultOne()
     {
         Skip.IfNot(OperatingSystem.IsWindows(), "Windows only");
+        Skip.IfNot(Environment.UserInteractive, "needs an interactive session for the driver's dialog");
+        Skip.If(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")) ||
+                !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")), "the driver's dialog needs a desktop user; not run on CI");
         Skip.IfNot(PrinterIsInstalled(), $"{PrinterName} is not installed");
+        Skip.If(DefaultPrinterIsThePdfPrinter(), $"{PrinterName} is the default printer, so the test could not tell that the name was used");
         Application.Init();
         var path = Path.Combine(Path.GetTempPath(), $"namedprinter_{Guid.NewGuid():N}.pdf");
         var document = new PrintDocument();
@@ -32,6 +36,8 @@ public class PrintToNamedPrinterWindowsTests
         };
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var answered = Task.Run(() => AnswerSaveDialog(path, stop.Token));
+        // If the dialog was not answered in time, close it so that RunPrint returns and the test fails instead of hanging.
+        using var watchdog = new global::System.Threading.Timer(_ => CloseDriverDialogs(), null, TimeSpan.FromSeconds(100), Timeout.InfiniteTimeSpan);
         try
         {
             using var dialog = new PrintDialog { Document = document, AllowPrintToFile = false };
@@ -57,23 +63,52 @@ public class PrintToNamedPrinterWindowsTests
         return key != null;
     }
 
-    private static void AnswerSaveDialog(string path, CancellationToken token)
+    private static bool DefaultPrinterIsThePdfPrinter()
+    {
+        // "Device" is "name,winspool,port".
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\Windows");
+        var device = key?.GetValue("Device") as string;
+        return device != null && device.StartsWith(PrinterName + ",", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The driver's file dialog is a common dialog (class #32770) of this process with a Save/OK button (id 1) and an
+    // Edit child; its title is localized, so it is not used.
+    private static IntPtr FindDriverDialog()
     {
         var pid = (uint)Environment.ProcessId;
+        var dialog = IntPtr.Zero;
+        EnumWindows((hwnd, _) =>
+        {
+            GetWindowThreadProcessId(hwnd, out var owner);
+            if (owner == pid && IsWindowVisible(hwnd) && ClassName(hwnd) == "#32770" && GetDlgItem(hwnd, 1) != IntPtr.Zero)
+            {
+                dialog = hwnd;
+                return false;
+            }
+
+            return true;
+        }, IntPtr.Zero);
+        return dialog;
+    }
+
+    private static void CloseDriverDialogs()
+    {
+        for (var dialog = FindDriverDialog(); dialog != IntPtr.Zero; dialog = FindDriverDialog())
+        {
+            SendMessage(dialog, WM_CLOSE, IntPtr.Zero, null);
+            Thread.Sleep(200);
+            if (IsWindowVisible(dialog))
+            {
+                break;
+            }
+        }
+    }
+
+    private static void AnswerSaveDialog(string path, CancellationToken token)
+    {
         while (!token.IsCancellationRequested)
         {
-            var dialog = IntPtr.Zero;
-            EnumWindows((hwnd, _) =>
-            {
-                GetWindowThreadProcessId(hwnd, out var owner);
-                if (owner == pid && IsWindowVisible(hwnd) && WindowText(hwnd) == "Save Print Output As")
-                {
-                    dialog = hwnd;
-                    return false;
-                }
-
-                return true;
-            }, IntPtr.Zero);
+            var dialog = FindDriverDialog();
             if (dialog != IntPtr.Zero)
             {
                 var edit = IntPtr.Zero;
@@ -100,6 +135,7 @@ public class PrintToNamedPrinterWindowsTests
         }
     }
 
+    private const uint WM_CLOSE = 0x0010;
     private const uint WM_SETTEXT = 0x000C;
     private const uint BM_CLICK = 0x00F5;
 

@@ -1284,7 +1284,9 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         {
             var previous = CursorWithoutWait;
             _Cursor = value;
-            if (!Equals(previous, value))
+            // While UseWaitCursor is set the resolved cursor is the wait cursor before and after, so as in WinForms
+            // (which compares resolved cursors) nothing changes for the observer and no event is raised.
+            if (!_useWaitCursor && !Equals(previous, value))
             {
                 OnCursorChanged(EventArgs.Empty);
             }
@@ -2061,9 +2063,9 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
                 {
                     child.UseWaitCursor = value;
                 }
-    }
             }
         }
+    }
 
     /// <summary>
     /// Gets or sets a value indicating whether the control is visible.

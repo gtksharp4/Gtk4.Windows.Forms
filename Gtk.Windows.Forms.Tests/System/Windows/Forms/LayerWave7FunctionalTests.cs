@@ -113,6 +113,27 @@ public class LayerWave7FunctionalTests
         Assert.Equal(1, changes);
     }
 
+    [Fact]
+    public void ListBox_SelectionFollowsTheItemWhenAnItemIsInsertedBeforeIt()
+    {
+        var list = new ListBox { Size = new Size(120, 100) };
+        list.Items.AddRange(new object[] { "a", "b", "c" });
+        using var form = new Form { ClientSize = new Size(300, 200) };
+        form.Controls.Add(list);
+        form.Show();
+        Assert.True(Pump(() => list.self.ListBox.IsMapped));
+        list.SelectedIndex = 2;
+
+        list.Items.Insert(0, "z");
+        Assert.Equal("c", list.SelectedItem);
+        form.Hide();
+        form.Show();
+        Pump(() => false, 300);
+
+        Assert.Equal("c", list.SelectedItem);
+        Assert.Single(list.SelectedItems);
+    }
+
     // Control.UseWaitCursor
 
     private static string? NativeCursor(Control c) => c.Widget!.Cursor?.Name;
@@ -184,6 +205,24 @@ public class LayerWave7FunctionalTests
     }
 
     [Fact]
+    public void Cursor_WhileUseWaitCursor_RaisesCursorChangedOnlyWhenTheResolvedCursorChanges()
+    {
+        var panel = new Panel { UseWaitCursor = true };
+        var events = 0;
+        panel.CursorChanged += (s, e) => events++;
+
+        panel.Cursor = Cursors.WaitCursor;
+        Assert.Equal(0, events);
+
+        panel.Cursor = Cursors.Default;
+        Assert.Equal(0, events);
+
+        panel.UseWaitCursor = false;
+        panel.Cursor = Cursors.Hand;
+        Assert.Equal(1, events);
+    }
+
+    [Fact]
     public void UseWaitCursor_IsNotInheritedByAChildAddedLater()
     {
         var parent = new Panel { UseWaitCursor = true };
@@ -242,7 +281,7 @@ public class LayerWave7FunctionalTests
     [Fact]
     public void TextBox_Multiline_EnterKeyControllerPressesTheAcceptButtonUnlessAcceptsReturn()
     {
-        var form = new Form();
+        using var form = new Form();
         var button = new Button();
         var box = new TextBox { Multiline = true };
         form.Controls.Add(button);
@@ -264,7 +303,7 @@ public class LayerWave7FunctionalTests
     [Fact]
     public void TextBox_Multiline_OtherKeysAreLeftToTheTextView()
     {
-        var form = new Form();
+        using var form = new Form();
         var button = new Button();
         var box = new TextBox { Multiline = true };
         form.Controls.Add(button);
@@ -277,11 +316,8 @@ public class LayerWave7FunctionalTests
     private static bool PressKey(TextBox box, uint keyval)
     {
         var controller = box.EnterKeyController;
-        var handled = false;
         // The controller's key-pressed signal is what GTK raises for a key press delivered to the text view.
-        var handlerResult = GLib.Signal.Emit(controller, "key-pressed", keyval, 0u, (Gdk.ModifierType)0);
-        handled = handlerResult is true;
-        return handled;
+        return GLib.Signal.Emit(controller, "key-pressed", keyval, 0u, (Gdk.ModifierType)0) is true;
     }
 
     // GApplication id
@@ -333,6 +369,8 @@ public class LayerWave7FunctionalTests
         var id = global::System.Windows.Forms.Application.SanitizeApplicationId("日本語.Приложение");
 
         Assert.True(GLib.Application.IdIsValid(id), id);
+        // Every non-ASCII character becomes '_', so different non-ASCII names collide (see EMULATION-GAPS).
+        Assert.Equal("___.__________", id);
     }
 
     [Fact]
