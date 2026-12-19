@@ -596,10 +596,12 @@ public sealed partial class Application
     /// A valid GApplication id from the entry assembly name: dot-separated elements of letters, digits, '_' and '-', none
     /// empty or starting with a digit, at least two elements. Without an entry assembly it is the name of this library.
     /// </summary>
-    internal static string DefaultApplicationId()
+    internal static string DefaultApplicationId() => SanitizeApplicationId(Assembly.GetEntryAssembly()?.GetName().Name);
+
+    /// <summary>A valid GApplication id derived from <paramref name="name"/> (see <see cref="DefaultApplicationId"/>).</summary>
+    internal static string SanitizeApplicationId(string? name)
     {
         const string fallback = "Gtk.Windows.Forms";
-        var name = Assembly.GetEntryAssembly()?.GetName().Name;
         if (string.IsNullOrWhiteSpace(name))
         {
             return fallback;
@@ -638,8 +640,54 @@ public sealed partial class Application
         }
 
         var id = string.Join(".", elements);
-        return id.Length > 255 ? id.Substring(0, 255).TrimEnd('.') : id;
+        if (id.Length <= 255)
+        {
+            return id;
+        }
+
+        // A GApplication id has at most 255 characters and needs two elements: shorten every element, then drop
+        // trailing ones (never below two) rather than cut the string, which could leave one element and no dot.
+        for (var i = 0; i < elements.Count; i++)
+        {
+            if (elements[i].Length > 120)
+            {
+                elements[i] = elements[i].Substring(0, 120);
+            }
+        }
+
+        while (elements.Count > 2 && string.Join(".", elements).Length > 255)
+        {
+            elements.RemoveAt(elements.Count - 1);
+        }
+
+        return string.Join(".", elements);
     }
+
+    private static bool _uniqueApplication;
+
+    /// <summary>
+    /// Gets or sets whether the application claims its GApplication id on the session bus, so that a second instance
+    /// registers as a remote of the first. The default, <see langword="false" />, creates the application
+    /// <c>NonUnique</c>, which lets any number of instances run side by side as WinForms does. Set it before the first
+    /// <see cref="Init" /> (the <c>GTK_WINFORMS_APPLICATION_UNIQUE=1</c> environment variable has the same effect).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The application has already been created.</exception>
+    public static bool UniqueApplication
+    {
+        get => _uniqueApplication;
+        set
+        {
+            if (App != null && value != _uniqueApplication)
+            {
+                throw new InvalidOperationException("UniqueApplication must be set before Application.Init creates the application.");
+            }
+
+            _uniqueApplication = value;
+        }
+    }
+
+    internal static GLib.ApplicationFlags ResolveApplicationFlags(bool unique, string? uniqueVariable) =>
+        unique || uniqueVariable == "1" ? GLib.ApplicationFlags.None : GLib.ApplicationFlags.NonUnique;
 
     public static Gtk.Application Init()
     {
@@ -784,8 +832,7 @@ tooltip label {padding: 0px 10px; color: #555555;}
             // application may run several instances, so the application is NonUnique: it never claims the id on the session
             // bus and a second instance does not wait for (or activate) the first. GTK_WINFORMS_APPLICATION_ID overrides the
             // id and GTK_WINFORMS_APPLICATION_UNIQUE=1 turns uniqueness back on.
-            var flags = Environment.GetEnvironmentVariable("GTK_WINFORMS_APPLICATION_UNIQUE") == "1"
-                ? GLib.ApplicationFlags.None : GLib.ApplicationFlags.NonUnique;
+            var flags = ResolveApplicationFlags(UniqueApplication, Environment.GetEnvironmentVariable("GTK_WINFORMS_APPLICATION_UNIQUE"));
             App = new Gtk.Application(Environment.GetEnvironmentVariable("GTK_WINFORMS_APPLICATION_ID") is { Length: > 0 } applicationId
                 ? applicationId : DefaultApplicationId(), flags);
             App.Register(GLib.Cancellable.Current);

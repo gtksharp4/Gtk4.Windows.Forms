@@ -25,7 +25,7 @@ public partial class TextBox : TextBoxBase
     private readonly RichTextBoxBase multilineSelf = new();
     private readonly TextBoxWidget widget = new();
     private bool multiline;
-    private int maxLength;
+    private int maxLength = 32767;
     private bool _assigningText;
     private string _lastText = string.Empty;
     private char _passwordChar;
@@ -65,7 +65,7 @@ public partial class TextBox : TextBoxBase
         multilineSelf.Vexpand = true;
         multilineSelf.TextView.Buffer.Changed += MultilineSelf_Changed;
         multilineSelf.TextView.WrapMode = Gtk.WrapMode.WordChar;
-        var enterKey = new Gtk.EventControllerKey { PropagationPhase = Gtk.PropagationPhase.Capture };
+        var enterKey = EnterKeyController = new Gtk.EventControllerKey { PropagationPhase = Gtk.PropagationPhase.Capture };
         enterKey.KeyPressed += (o, a) => a.RetVal = HandleEnterKey(a.Keyval, a.State);
         multilineSelf.TextView.AddController(enterKey);
         // Gtk 4: this per-control raw-event handler used a removed *EventArgs type; control-specific
@@ -117,7 +117,15 @@ public partial class TextBox : TextBoxBase
         // The limit applies to text the user enters only (see EnforceMaxLength): GtkEntry's own max length would
         // also truncate a programmatic Text, which WinForms does not do, so it is not used.
         get => maxLength;
-        set => maxLength = Math.Max(0, value);
+        set
+        {
+            if (value < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, $"Value of '{value}' is not valid for 'MaxLength'. 'MaxLength' must be greater than or equal to 0.");
+            }
+
+            maxLength = value;
+        }
     }
 
     /// <summary>
@@ -636,6 +644,9 @@ public partial class TextBox : TextBoxBase
 
     // Without AcceptsReturn, ENTER in a multiline box presses the form's accept button when there is one;
     // otherwise (and with AcceptsReturn) the text view inserts its new line.
+    // The capture-phase key controller of the multiline text view (a seam for tests, which emit key-pressed on it).
+    internal Gtk.EventControllerKey EnterKeyController { get; }
+
     private bool HandleEnterKey(uint keyval, Gdk.ModifierType state)
     {
         const uint KeyReturn = 0xff0d;

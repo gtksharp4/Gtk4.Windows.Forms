@@ -740,7 +740,17 @@ public partial class Control
                     lay.FocusChild = firstWidget;
                 }
 
-                lay.ChildFocus(Gtk.DirectionType.TabForward);
+                // GTK selects the row of a ListBox it moves focus to; a ListBox restores its selection while this runs.
+                var wasSeeding = SeedingFocus;
+                SeedingFocus = true;
+                try
+                {
+                    lay.ChildFocus(Gtk.DirectionType.TabForward);
+                }
+                finally
+                {
+                    SeedingFocus = wasSeeding;
+                }
             }
         }
     }
