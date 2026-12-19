@@ -477,7 +477,9 @@ public partial class TextBox : TextBoxBase
     /// <paramref name="text" />.
     /// </summary>
     /// <param name="text">The replacement text.</param>
-    protected override void ReplaceSelectedTextCore(string text)
+    protected override void ReplaceSelectedTextCore(string text) => WithoutMaxLength(() => ReplaceSelectedTextUnlimited(text));
+
+    private void ReplaceSelectedTextUnlimited(string text)
     {
         int pos;
         if (multiline)
@@ -510,7 +512,9 @@ public partial class TextBox : TextBoxBase
     /// Appends <paramref name="text" /> at the end of the entry.
     /// </summary>
     /// <param name="text">The text to append.</param>
-    protected override void AppendTextCore(string text)
+    protected override void AppendTextCore(string text) => WithoutMaxLength(() => AppendTextUnlimited(text));
+
+    private void AppendTextUnlimited(string text)
     {
         if (multiline)
         {
@@ -534,7 +538,9 @@ public partial class TextBox : TextBoxBase
     /// <param name="text">
     /// The text.
     /// </param>
-    public void InsertTextAtCursor(string text)
+    public void InsertTextAtCursor(string text) => WithoutMaxLength(() => InsertTextAtCursorUnlimited(text));
+
+    private void InsertTextAtCursorUnlimited(string text)
     {
         if (text == null) return;
         if (multiline)
@@ -610,7 +616,7 @@ public partial class TextBox : TextBoxBase
         // TextChanged used to be suppressed while the widget was not visible, so bindings with
         // DataSourceUpdateMode.OnPropertyChanged (and any logic keyed on TextChanged before the
         // form is shown) never heard programmatic changes. WinForms raises it unconditionally.
-        if (!multiline && EnforceMaxLength(self.Text, self.Position, DeleteFromEntry))
+        if (!multiline && EnforceMaxLength(self.Text, DeleteFromEntry))
         {
             return;
         }
@@ -620,7 +626,7 @@ public partial class TextBox : TextBoxBase
 
     private void MultilineSelf_Changed(object sender, EventArgs e)
     {
-        if (multiline && EnforceMaxLength(multilineSelf.TextView.Buffer.Text, multilineSelf.TextView.Buffer.CursorPosition, DeleteFromBuffer))
+        if (multiline && EnforceMaxLength(multilineSelf.TextView.Buffer.Text, DeleteFromBuffer))
         {
             return;
         }
@@ -659,11 +665,12 @@ public partial class TextBox : TextBoxBase
         buffer.Delete(ref startIter, ref endIter);
     }
 
-    // MaxLength limits what the user types or pastes, not a programmatic Text. After an edit that is not a Text
-    // assignment, the part of the insertion that does not fit (ending at the caret) is removed again; text that
-    // was already longer than the limit is left alone. Returns true when it removed text: the deletion raises
-    // the change that TextChanged is reported for.
-    private bool EnforceMaxLength(string text, int caret, Action<int, int> delete)
+    // MaxLength limits what the user types or pastes, not the programmatic API (Text, SelectedText, AppendText,
+    // InsertTextAtCursor), as in WinForms. After an edit that is not one of those, the part of the insertion
+    // that does not fit is removed again; text that was already longer than the limit is left alone. The
+    // insertion is found by comparing with the previous text, not from the caret. Returns true when it removed
+    // text: the deletion raises the change that TextChanged is reported for.
+    private bool EnforceMaxLength(string text, Action<int, int> delete)
     {
         var previous = _lastText;
         _lastText = text;
@@ -672,10 +679,40 @@ public partial class TextBox : TextBoxBase
             return false;
         }
 
+        var prefix = 0;
+        var limit = Math.Min(previous.Length, text.Length);
+        while (prefix < limit && previous[prefix] == text[prefix])
+        {
+            prefix++;
+        }
+
+        var suffix = 0;
+        while (suffix < limit - prefix && previous[previous.Length - 1 - suffix] == text[text.Length - 1 - suffix])
+        {
+            suffix++;
+        }
+
         var excess = text.Length - Math.Max(previous.Length, maxLength);
-        var end = caret >= excess && caret <= text.Length ? caret : text.Length;
+        var end = text.Length - suffix;
         delete(end - excess, end);
         return true;
+    }
+
+    // Runs a programmatic edit that the MaxLength limit does not apply to.
+    private void WithoutMaxLength(Action edit)
+    {
+        var wasAssigning = _assigningText;
+        _assigningText = true;
+        try
+        {
+            edit();
+        }
+        finally
+        {
+            _assigningText = wasAssigning;
+        }
+
+        _lastText = Text;
     }
 
     private void Self_TextInserted(object o, TextInsertedArgs args)

@@ -78,7 +78,7 @@ public partial class CheckBox : ButtonBase
     {
         // As in WinForms, Indeterminate counts as checked (the GTK button is inconsistent, not active).
         get { return self.Active || self.Inconsistent; }
-        set { CheckState = value ? CheckState.Checked : CheckState.Unchecked; }
+        set { if (value != Checked) { CheckState = value ? CheckState.Checked : CheckState.Unchecked; } }
     }
 
     /// <summary>

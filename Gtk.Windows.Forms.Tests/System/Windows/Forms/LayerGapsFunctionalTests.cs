@@ -267,7 +267,10 @@ public class LayerGapsFunctionalTests
         var box = new TextBox { Multiline = true, Text = "abc", MaxLength = 5 };
         box.Select(3, 0);
 
-        box.InsertTextAtCursor("12345");
+        // The text view's own insertion is what typing and paste use.
+        var multilineSelf = typeof(TextBox).GetField("multilineSelf", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(box)!;
+        var buffer = ((Gtk.Windows.Forms.Controls.ControlBase.RichTextBoxBase)multilineSelf).TextView.Buffer;
+        buffer.InsertAtCursor("12345");
 
         Assert.Equal("abc12", box.Text);
     }

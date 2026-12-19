@@ -431,7 +431,11 @@ public partial class ListBox : ListControl
         }
         set
         {
-            ClearSelected();
+            if (_SelectionMode == SelectionMode.One)
+            {
+                ClearSelected();
+            }
+
             if (value != null)
             {
                 var index = _items.IndexOf(value);

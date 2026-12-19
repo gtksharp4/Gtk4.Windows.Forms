@@ -1294,7 +1294,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         {
             var previous = Cursor;
             _Cursor = value;
-            if (!Equals(previous, Cursor))
+            if (!Equals(previous, value))
             {
                 OnCursorChanged(EventArgs.Empty);
             }
