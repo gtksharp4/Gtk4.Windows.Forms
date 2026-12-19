@@ -271,4 +271,125 @@ public class LayerGapsFunctionalTests
 
         Assert.Equal("abc12", box.Text);
     }
+
+    [Fact]
+    public void TextBox_SelectedText_IsNotLimitedByMaxLength()
+    {
+        var box = new TextBox { Text = "abc", MaxLength = 4 };
+        box.Select(1, 0);
+
+        box.SelectedText = "XY";
+
+        Assert.Equal("aXYbc", box.Text);
+    }
+
+    [Fact]
+    public void TextBox_AppendText_IsNotLimitedByMaxLength()
+    {
+        var box = new TextBox { Text = "abcd", MaxLength = 5 };
+        box.Select(2, 0);
+
+        box.AppendText("XY");
+
+        Assert.Equal("abcdXY", box.Text);
+    }
+
+    [Fact]
+    public void TextBox_InsertTextAtCursor_IsNotLimitedByMaxLength()
+    {
+        var box = new TextBox { Text = "abc", MaxLength = 4 };
+        box.Select(1, 0);
+
+        box.InsertTextAtCursor("XY");
+
+        Assert.Equal("aXYbc", box.Text);
+    }
+
+    [Fact]
+    public void TextBox_Multiline_ProgrammaticInsertionsAreNotLimitedByMaxLength()
+    {
+        var box = new TextBox { Multiline = true, Text = "abcd", MaxLength = 5 };
+        box.Select(2, 0);
+        box.AppendText("XY");
+        Assert.Equal("abcdXY", box.Text);
+
+        box.Text = "abc";
+        box.Select(1, 0);
+        box.SelectedText = "XY";
+        Assert.Equal("aXYbc", box.Text);
+
+        box.Text = "abc";
+        box.Select(1, 0);
+        box.InsertTextAtCursor("XY");
+        Assert.Equal("aXYbc", box.Text);
+    }
+
+    [Fact]
+    public void TextBox_UserInsertionInTheMiddle_RemovesOnlyTheExcessOfTheInsertion()
+    {
+        var box = new TextBox { Text = "abc", MaxLength = 4 };
+
+        var position = 1;
+        box.self.InsertText("XY", ref position);
+
+        Assert.Equal("aXbc", box.Text);
+    }
+
+    [Fact]
+    public void CheckBox_CheckedTrueOnIndeterminate_KeepsTheStateAndRaisesNothingMore()
+    {
+        var box = new CheckBox { CheckState = CheckState.Indeterminate };
+        int checkedChanged = 0, stateChanged = 0;
+        box.CheckedChanged += (s, e) => checkedChanged++;
+        box.CheckStateChanged += (s, e) => stateChanged++;
+
+        box.Checked = true;
+
+        Assert.Equal(CheckState.Indeterminate, box.CheckState);
+        Assert.Equal(0, checkedChanged);
+        Assert.Equal(0, stateChanged);
+    }
+
+    [Fact]
+    public void Cursor_ChildWithItsOwnCursor_IsNotNotifiedOfTheParentChange()
+    {
+        var parent = new Panel();
+        var child = new Button { Cursor = Cursors.Cross };
+        parent.Controls.Add(child);
+        var childEvents = 0;
+        child.CursorChanged += (s, e) => childEvents++;
+
+        parent.Cursor = Cursors.Hand;
+
+        Assert.Equal(0, childEvents);
+        Assert.Same(Cursors.Cross, child.Cursor);
+    }
+
+    [Fact]
+    public void Cursor_AssigningNullOrResetting_RaisesCursorChanged()
+    {
+        var control = new Panel();
+        var events = 0;
+        control.CursorChanged += (s, e) => events++;
+
+        control.Cursor = null;
+        Assert.Equal(1, events);
+
+        control.ResetCursor();
+        Assert.Equal(2, events);
+
+        control.Cursor = Cursors.Default;
+        Assert.Equal(2, events);
+    }
+
+    [Fact]
+    public void ListBox_MultiSelection_SelectedItemAddsToTheSelection()
+    {
+        var list = NewListBox(SelectionMode.MultiSimple, "a", "b", "c");
+        list.SetSelected(0, true);
+
+        list.SelectedItem = "c";
+
+        Assert.Equal(2, list.SelectedItems.Count);
+    }
 }
