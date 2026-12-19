@@ -74,16 +74,17 @@ public class Program
             return 1;
         }
 
-        processes.WaitSameProcessesStartedEarlier();
-
-        var resxFiles = Directory.GetFiles(
-            rootFolder,
-            "*.resx",
-            SearchOption.AllDirectories);
-
-        foreach (var resxPath in resxFiles)
+        using (processes.EnterGuard())
         {
-            ProcessResx(rootFolder, resxPath);
+            var resxFiles = Directory.GetFiles(
+                rootFolder,
+                "*.resx",
+                SearchOption.AllDirectories);
+
+            foreach (var resxPath in resxFiles)
+            {
+                ProcessResx(rootFolder, resxPath);
+            }
         }
 
         return 0;

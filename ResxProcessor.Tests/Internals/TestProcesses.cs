@@ -12,6 +12,12 @@ internal class TestProcesses : Processes
         _timesToReturnProcess = timesToReturnProcess;
     }
 
+    public int CallCount => _callCount;
+
+    public bool SharedHost { get; init; }
+
+    protected override bool RunsUnderSharedHost() => SharedHost;
+
     public override Process? IsProcessRunning(string processName)
     {
         _callCount++;

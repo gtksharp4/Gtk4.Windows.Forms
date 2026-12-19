@@ -11,6 +11,52 @@ namespace ResxProcessor;
 /// operate on the current process name and compare process start times to distinguish between instances.</remarks>
 public class Processes
 {
+    private const string GuardName = "Gtk.Windows.Forms.ResxProcessor";
+
+    /// <summary>
+    /// Keeps runs of the tool from overlapping until the returned object is disposed. Run as its own executable it waits
+    /// for earlier instances, found by name, to exit. Run as <c>dotnet ResxProcessor.dll</c> (off Windows, where the
+    /// package has no native executable) its process is called "dotnet" like every MSBuild node, so a wait by name would
+    /// deadlock the build: a named mutex serializes the runs instead.
+    /// </summary>
+    public IDisposable EnterGuard()
+    {
+        if (!RunsUnderSharedHost())
+        {
+            WaitSameProcessesStartedEarlier();
+            return new MutexGuard(null);
+        }
+
+        var mutex = new Mutex(false, GuardName);
+        try
+        {
+            mutex.WaitOne();
+        }
+        catch (AbandonedMutexException)
+        {
+            // The previous owner died while holding it: ownership still passed to this run.
+        }
+
+        return new MutexGuard(mutex);
+    }
+
+    protected virtual bool RunsUnderSharedHost() =>
+        string.Equals(Process.GetCurrentProcess().ProcessName, "dotnet", StringComparison.OrdinalIgnoreCase);
+
+    private sealed class MutexGuard(Mutex? mutex) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (mutex == null)
+            {
+                return;
+            }
+
+            mutex.ReleaseMutex();
+            mutex.Dispose();
+        }
+    }
+
     /// <summary>
     /// Waits for any other running instances of the current process, with the same name and command-line arguments, to
     /// exit before continuing.

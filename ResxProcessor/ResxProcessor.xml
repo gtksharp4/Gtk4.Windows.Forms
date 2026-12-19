@@ -42,6 +42,14 @@
             perform a particular operation at a time, or where coordination between multiple instances is required. All methods
             operate on the current process name and compare process start times to distinguish between instances.</remarks>
         </member>
+        <member name="M:ResxProcessor.Processes.EnterGuard">
+            <summary>
+            Keeps runs of the tool from overlapping until the returned object is disposed. Run as its own executable it waits
+            for earlier instances, found by name, to exit. Run as <c>dotnet ResxProcessor.dll</c> (off Windows, where the
+            package has no native executable) its process is called "dotnet" like every MSBuild node, so a wait by name would
+            deadlock the build: a named mutex serializes the runs instead.
+            </summary>
+        </member>
         <member name="M:ResxProcessor.Processes.WaitSameProcessesStartedEarlier">
             <summary>
             Waits for any other running instances of the current process, with the same name and command-line arguments, to
