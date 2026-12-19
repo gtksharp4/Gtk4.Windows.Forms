@@ -1393,7 +1393,8 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     {
         get
         {
-            return _Font!;
+            // WinForms never reports a null font: an unset one is the ambient font of the parent chain, else the default.
+            return _Font ?? Parent?.Font ?? DefaultFont;
         }
         set
         {
@@ -4477,9 +4478,9 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
                 var color = $"rgba({foreColor.R},{foreColor.G},{foreColor.B},{foreColor.A})";
                 style.AppendFormat("color:{0};", color);
             }
-            if (this.Font != null)
+            if (this._Font != null)
             {
-                var font = this.Font;
+                var font = this._Font;
                 if (font.Unit == GraphicsUnit.Pixel)
                     style.AppendFormat("font-size:{0}px;", font.Size);
                 else if (font.Unit == GraphicsUnit.Inch)

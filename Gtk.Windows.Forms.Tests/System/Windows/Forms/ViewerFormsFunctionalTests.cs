@@ -1,4 +1,5 @@
 extern alias gtk;
+using Font = gtk::System.Drawing.Font;
 #pragma warning disable CS0612
 
 namespace System.Windows.Forms;
@@ -51,5 +52,23 @@ public class ViewerFormsFunctionalTests
         Assert.True(second.Checked);
         // GTK unchecks the old button before it checks the new one; WinForms raises the new one first.
         Assert.Equal(new[] { "first=False", "first=True", "second=True" }, raised.OrderBy(x => x).ToArray());
+    }
+
+    [Fact]
+    public void Font_OfAControlWithoutOne_IsTheAmbientFontOfItsParentOrTheDefaultFont()
+    {
+        using var form = new Form();
+        var child = new Panel();
+
+        Assert.Same(Control.DefaultFont, child.Font);
+
+        form.Controls.Add(child);
+        var parentFont = new Font("Sans", 14f);
+        form.Font = parentFont;
+
+        Assert.Same(parentFont, child.Font);
+
+        child.Font = Control.DefaultFont;
+        Assert.Same(Control.DefaultFont, child.Font);
     }
 }
