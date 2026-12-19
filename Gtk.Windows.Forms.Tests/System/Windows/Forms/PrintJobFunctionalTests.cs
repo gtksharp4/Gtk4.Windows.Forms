@@ -161,8 +161,25 @@ public class PrintJobFunctionalTests
 
         Assert.True(job.Cancelled);
         Assert.Single(job.Pages);
-        Assert.Equal(new[] { "Begin", "Query", "Query", "Print", "Query", "End" }.Length - 1, log.Count);
-        Assert.Equal("End", log[^1]);
+        Assert.Equal(new[] { "Begin", "Query", "Print", "Query", "End" }, log);
+    }
+
+    [Fact]
+    public void PrintPageThatThrows_PropagatesAndLeavesNoRecordedPage()
+    {
+        var log = new List<string>();
+        var document = Document(3, log, (_, page) =>
+        {
+            if (page == 2)
+            {
+                throw new InvalidOperationException("boom");
+            }
+        });
+        using var job = new PrintJob(document);
+
+        Assert.Throws<InvalidOperationException>(() => job.Record());
+
+        Assert.Single(job.Pages);
     }
 
     [Fact]

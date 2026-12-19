@@ -60,17 +60,24 @@ internal sealed class PrintJob : IDisposable
             var page = new Page(settings, bounds);
             var graphics = page.CreateGraphics(_document.OriginAtMargins ? new Drawing.Point(margins.Left, margins.Top) : Drawing.Point.Empty);
             var args = new PrintPageEventArgs(graphics, marginBounds, bounds, settings);
+            var recorded = false;
             try
             {
                 _document.OnPrintPage(args);
+                _pages.Add(page);
+                recorded = true;
             }
             finally
             {
                 graphics.Dispose();
                 page.EndDrawing();
+                if (!recorded)
+                {
+                    // A PrintPage handler that throws: nobody else owns the recording.
+                    page.Dispose();
+                }
             }
 
-            _pages.Add(page);
             if (args.Cancel)
             {
                 Cancelled = true;
