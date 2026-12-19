@@ -376,6 +376,12 @@ public partial class ListBox : ListControl
         }
         set
         {
+            if (value < 0)
+            {
+                ClearSelected();
+                return;
+            }
+
             SelectedItems.SetSelected(value, true);
             for (int i = 0; i < Items.Count; i++)
             {
@@ -402,15 +408,8 @@ public partial class ListBox : ListControl
     {
         get
         {
-            var indexs = new SelectedIndexCollection(this);
-            for (var i = 0; i < Items.Count; i++)
-            {
-                if ((Items.InnerArray.Entries[i]?.State & (int)StateFlags.Selected) != 0)
-                {
-                    indexs.Add(i);
-                }
-            }
-            return indexs;
+            // The collection reads the selection from the list box itself (see SyncSelectionMask).
+            return new SelectedIndexCollection(this);
         }
     }
 
@@ -436,8 +435,10 @@ public partial class ListBox : ListControl
             if (value != null)
             {
                 var index = _items.IndexOf(value);
-                ClearSelected();
-                Items.InnerArray.Entries[index]?.State |= (int)StateFlags.Selected;
+                if (index >= 0)
+                {
+                    SetSelected(index, true);
+                }
             }
         }
     }
@@ -453,19 +454,7 @@ public partial class ListBox : ListControl
     {
         get
         {
-            var indexs = new SelectedObjectCollection(this);
-            for (var i = 0; i < Items.Count; i++)
-            {
-                if ((Items.InnerArray.Entries[i]?.State & (int)StateFlags.Selected) != 0)
-                {
-                    var value = Items.InnerArray.Entries[i]?.Item;
-                    if (value != null)
-                    {
-                        indexs.Add(value);
-                    }
-                }
-            }
-            return indexs;
+            return new SelectedObjectCollection(this);
         }
     }
 
@@ -687,6 +676,28 @@ public partial class ListBox : ListControl
     public void BeginUpdate()
     {
         IsUpdateing = true;
+    }
+
+    /// <summary>
+    /// Copies the selection of the GTK rows (the flag of an item that has no row yet) into the state bit
+    /// the SelectedItems and SelectedIndices collections read. They used to be filled by calling Add for
+    /// each selected item, which assigned SelectedIndex and so asked for SelectedItems again, without end.
+    /// </summary>
+    internal void SyncSelectionMask()
+    {
+        var array = Items.InnerArray;
+        var mask = SelectedObjectCollection.SelectedObjectMask;
+        for (var i = 0; i < Items.Count; i++)
+        {
+            var row = self.ListBox.GetRowAtIndex(i);
+            var selected = row != null
+                ? row.IsSelected
+                : ((array.Entries[i]?.State ?? 0) & (int)StateFlags.Selected) != 0;
+            if (array.GetState(i, mask) != selected)
+            {
+                array.SetState(i, mask, selected);
+            }
+        }
     }
 
     /// <summary>
