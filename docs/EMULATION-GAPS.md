@@ -1,4 +1,4 @@
-﻿# Emulation gaps — `Gtk.Windows.Forms` vs `System.Windows.Forms`, `Gtk.Drawing` vs `System.Drawing`
+# Emulation gaps — `Gtk.Windows.Forms` vs `System.Windows.Forms`, `Gtk.Drawing` vs `System.Drawing`
 
 **Bar being measured against.** The stated intent: *an existing WinForms application should compile unchanged against these two assemblies and behave the same on Windows, Linux and macOS.* Everything below is scored against that.
 
