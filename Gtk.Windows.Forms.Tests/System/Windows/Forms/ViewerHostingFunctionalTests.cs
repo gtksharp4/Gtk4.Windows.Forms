@@ -1,4 +1,4 @@
-extern alias gtk;
+﻿extern alias gtk;
 #pragma warning disable CS0612
 
 using System.Diagnostics;
@@ -28,6 +28,48 @@ public class ViewerHostingFunctionalTests
         }
 
         return condition();
+    }
+
+    private static void Describe(Gtk.Widget widget, Text.StringBuilder into)
+    {
+        into.Append(widget.GetType().Name).Append(':').Append(widget.AllocatedWidth).Append('x').Append(widget.AllocatedHeight).Append(';');
+        for (var child = widget.FirstChild; child != null; child = child.NextSibling)
+        {
+            Describe(child, into);
+        }
+    }
+
+    /// <summary>
+    /// Waits for the layout of a shown form to come to rest: the form is mapped and allocated, and the allocation of
+    /// every widget in it (and its client size) stayed the same for <paramref name="restMs" />. A fixed pump is not
+    /// enough, because GTK settles the allocation over several frames and a display such as Broadway is slow to do it.
+    /// </summary>
+    private static void Settle(Form form, int restMs = 500, int timeoutMs = 20000)
+    {
+        var root = (Gtk.Widget)form.GtkControl;
+        string Snapshot()
+        {
+            var text = new Text.StringBuilder();
+            Describe(root, text);
+            return text.Append(form.ClientSize).ToString();
+        }
+
+        Assert.True(PumpUntil(() => root.IsMapped && root.AllocatedWidth > 1 && root.AllocatedHeight > 1, timeoutMs), "the form was not mapped and allocated");
+        var last = Snapshot();
+        var rest = Stopwatch.StartNew();
+        var total = Stopwatch.StartNew();
+        while (rest.ElapsedMilliseconds < restMs)
+        {
+            Assert.True(total.ElapsedMilliseconds < timeoutMs, "the layout of the form did not come to rest: " + last);
+            Application.DoEvents();
+            Threading.Thread.Sleep(15);
+            var now = Snapshot();
+            if (now != last)
+            {
+                last = now;
+                rest.Restart();
+            }
+        }
     }
 
     // The area a control really occupies in its container, from the GTK allocation (Control.Bounds does not follow a docked layout).
@@ -172,7 +214,7 @@ public class ViewerHostingFunctionalTests
         try
         {
             form.Show();
-            PumpUntil(() => false, 600);
+            Settle(form);
 
             Assert.Equal(DockStyle.Top, top.Dock);
             Assert.Equal(DockStyle.Bottom, bottom.Dock);
@@ -223,7 +265,7 @@ public class ViewerHostingFunctionalTests
             try
             {
                 form.Show();
-                PumpUntil(() => false, 800);
+                Settle(form);
                 var pageArea = OnScreenIn(page, form);
                 var innerArea = OnScreenIn(inner, form);
                 var fillArea = OnScreenIn(innerFill, form);
@@ -234,7 +276,8 @@ public class ViewerHostingFunctionalTests
 
                 form.Width += 100;
                 form.Height += 60;
-                PumpUntil(() => false, 800);
+                Assert.True(PumpUntil(() => OnScreenIn(page, form).Width > pageArea.Width, 20000), $"{kind}: the page did not grow: {pageArea}");
+                Settle(form);
                 var grownPage = OnScreenIn(page, form);
                 var grownInner = OnScreenIn(inner, form);
                 Assert.True(grownPage.Width > pageArea.Width, $"{kind}: the page did not grow: {pageArea} -> {grownPage}");
@@ -265,11 +308,12 @@ public class ViewerHostingFunctionalTests
         try
         {
             form.Show();
-            PumpUntil(() => false, 800);
+            Settle(form);
             var before = OnScreenIn(inner, form);
 
             split.SplitterDistance = 700;
-            PumpUntil(() => false, 800);
+            Assert.True(PumpUntil(() => OnScreenIn(inner, form).Width < before.Width, 20000), $"the control did not shrink: {before}");
+            Settle(form);
 
             var after = OnScreenIn(inner, form);
             var pageArea = OnScreenIn(page, form);
@@ -304,9 +348,11 @@ public class ViewerHostingFunctionalTests
         try
         {
             form.Show();
-            PumpUntil(() => false, 800);
+            Settle(form);
+            var pageBefore = OnScreenIn(page, form);
             split.SplitterDistance = 600;
-            PumpUntil(() => false, 800);
+            Assert.True(PumpUntil(() => OnScreenIn(page, form).Width != pageBefore.Width, 20000), $"the page did not follow the splitter: {pageBefore}");
+            Settle(form);
 
             var pageArea = OnScreenIn(page, form);
             var viewerArea = OnScreenIn(viewer, form);
@@ -342,7 +388,7 @@ public class ViewerHostingFunctionalTests
         try
         {
             form.Show();
-            PumpUntil(() => false, 800);
+            Settle(form);
             using var shot = Gtk.Windows.Forms.Automation.UiCapture.Capture(form);
             var inBar = bar.Bounds;
             Assert.True(inBar.X >= 0 && inBar.Width > 0 && inBar.Right <= shot.Width && inBar.Y + 2 < shot.Height, $"capture {shot.Width}x{shot.Height}, bar {inBar}, form {form.ClientSize}");
@@ -366,7 +412,7 @@ public class ViewerHostingFunctionalTests
         try
         {
             form.Show();
-            PumpUntil(() => false, 800);
+            Settle(form);
             var first = list.Items[0].Bounds;
             var second = list.Items[1].Bounds;
             Assert.Equal(new Drawing.Size(134, 100), first.Size);
@@ -389,17 +435,19 @@ public class ViewerHostingFunctionalTests
         try
         {
             form.Show();
-            PumpUntil(() => false, 800);
+            Settle(form);
             var start = form.ClientSize;
 
             form.ClientSize = new Drawing.Size(start.Width + 200, start.Height + 100);
-            PumpUntil(() => form.ClientSize == new Drawing.Size(start.Width + 200, start.Height + 100), 3000);
+            PumpUntil(() => form.ClientSize == new Drawing.Size(start.Width + 200, start.Height + 100), 20000);
+            Settle(form);
             var grown = form.ClientSize;
             Assert.True(Math.Abs(grown.Width - (start.Width + 200)) <= 2 && Math.Abs(grown.Height - (start.Height + 100)) <= 2, $"{start} -> {grown}");
             Assert.True(OnScreenIn(panel, form).Width >= grown.Width - 2, $"panel {OnScreenIn(panel, form)}, client {grown}");
 
             form.ClientSize = new Drawing.Size(start.Width - 150, start.Height - 80);
-            PumpUntil(() => form.ClientSize == new Drawing.Size(start.Width - 150, start.Height - 80), 3000);
+            PumpUntil(() => form.ClientSize == new Drawing.Size(start.Width - 150, start.Height - 80), 20000);
+            Settle(form);
             var shrunk = form.ClientSize;
             Assert.True(Math.Abs(shrunk.Width - (start.Width - 150)) <= 2 && Math.Abs(shrunk.Height - (start.Height - 80)) <= 2, $"{grown} -> {shrunk}");
             Assert.True(Math.Abs(OnScreenIn(panel, form).Width - shrunk.Width) <= 2, $"panel {OnScreenIn(panel, form)}, client {shrunk}");
@@ -434,11 +482,12 @@ public class ViewerHostingFunctionalTests
         try
         {
             form.Show();
-            PumpUntil(() => false, 800);
+            Settle(form);
             var baseline = (resized, changed, leafResized);
 
             form.ClientSize = new Drawing.Size(800, 500);
-            PumpUntil(() => false, 800);
+            Assert.True(PumpUntil(() => resized > baseline.resized && changed > baseline.changed && leafResized > baseline.leafResized, 20000), "the layout did not resize the panel");
+            Settle(form);
 
             Assert.True(resized > baseline.resized, "Resize was not raised for the panel");
             Assert.True(changed > baseline.changed, "SizeChanged was not raised for the panel");
@@ -464,7 +513,7 @@ public class ViewerHostingFunctionalTests
         try
         {
             form.Show();
-            PumpUntil(() => false, 1500);
+            Settle(form);
             Assert.True(form.Visible);
         }
         finally
