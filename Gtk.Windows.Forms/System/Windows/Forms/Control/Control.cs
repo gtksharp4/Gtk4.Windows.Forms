@@ -1274,11 +1274,30 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual Cursor? Cursor
     {
-        get => _Cursor;
+        // As in WinForms: the control's own cursor, else its DefaultCursor, else the parent's, else the arrow.
+        get
+        {
+            if (_Cursor != null)
+            {
+                return _Cursor;
+            }
+
+            var defaultCursor = DefaultCursor;
+            if (defaultCursor != null && !ReferenceEquals(defaultCursor, Cursors.Default))
+            {
+                return defaultCursor;
+            }
+
+            return _parent?.Cursor ?? Cursors.Default;
+        }
         set
         {
+            var previous = Cursor;
             _Cursor = value;
-            OnCursorChanged(EventArgs.Empty);
+            if (!Equals(previous, Cursor))
+            {
+                OnCursorChanged(EventArgs.Empty);
+            }
         }
     }
 
@@ -3240,7 +3259,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual void ResetCursor()
     {
-        Cursor = Cursors.Default;
+        Cursor = null;
     }
 
     /// <summary>
@@ -3753,6 +3772,13 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     protected virtual void OnCursorChanged(System.EventArgs e)
     {
         CursorChanged?.Invoke(this, e);
+        if (Controls is { } children)
+        {
+            foreach (Control child in children)
+            {
+                child.OnParentCursorChanged(e);
+            }
+        }
     }
 
     /// <summary>
