@@ -492,6 +492,8 @@ using (var zip = new ZipArchive(file, ZipArchiveMode.Update))
         <PropertyGroup>
             <_BasePackagePath>$([MSBuild]::EnsureTrailingSlash('$(PackageOutputAbsolutePath)'))$(PackageId).$(PackageVersion).nupkg</_BasePackagePath>
         </PropertyGroup>
-        <AddNuspecDependency Condition="Exists('$(_BasePackagePath)')" PackagePath="$(_BasePackagePath)" DependencyId="Gtk.Resources.Extensions" DependencyVersion="$(PackageVersion)" />
+        <!-- A pack route that skips this rewrite would silently drop the dependency: fail instead. -->
+        <Error Condition="!Exists('$(_BasePackagePath)')" Text="Cannot add the Gtk.Resources.Extensions dependency: $(_BasePackagePath) does not exist." />
+        <AddNuspecDependency PackagePath="$(_BasePackagePath)" DependencyId="Gtk.Resources.Extensions" DependencyVersion="$(PackageVersion)" />
     </Target>
 </Project>
