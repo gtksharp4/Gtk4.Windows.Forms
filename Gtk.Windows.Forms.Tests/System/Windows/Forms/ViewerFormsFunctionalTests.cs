@@ -1,5 +1,6 @@
 extern alias gtk;
 using Font = gtk::System.Drawing.Font;
+using Size = System.Drawing.Size;
 #pragma warning disable CS0612
 
 namespace System.Windows.Forms;
@@ -108,5 +109,24 @@ public class ViewerFormsFunctionalTests
         timer.Start();
 
         Assert.Equal(DialogResult.Cancel, dialog.ShowDialog());
+    }
+
+    [Fact]
+    public void ClientSize_AssignedToAControlThatWasDockedBefore_ResizesTheControl()
+    {
+        using var form = new Form { StartPosition = FormStartPosition.Manual, ClientSize = new Size(500, 400) };
+        var panel = new Panel { Dock = DockStyle.Fill };
+        form.Controls.Add(panel);
+        form.Show();
+        Application.DoEvents();
+        panel.Dock = DockStyle.None;
+
+        panel.ClientSize = new Size(120, 90);
+        Application.DoEvents();
+        Application.DoEvents();
+
+
+        Assert.Equal(new Size(120, 90), panel.Size);
+        Assert.Equal(new Size(120, 90), panel.ClientSize);
     }
 }

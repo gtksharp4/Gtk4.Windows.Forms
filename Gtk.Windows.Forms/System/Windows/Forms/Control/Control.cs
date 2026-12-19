@@ -1168,14 +1168,20 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
             // "the panel width minus 50") compute nonsense. The requested size stands in until it is laid out.
             if (widget.IsMapped && widget.AllocatedWidth > 2 && widget.AllocatedHeight > 2)
             {
-                return new Size(widget.AllocatedWidth, widget.AllocatedHeight);
+                // A control that is not stretched to its cell has the size it was given, even before GTK has
+                // allocated it again (WinForms reports an assigned ClientSize at once).
+                var width = widget.Halign == Gtk.Align.Fill || widget.WidthRequest < 0 ? widget.AllocatedWidth : widget.WidthRequest;
+                var height = widget.Valign == Gtk.Align.Fill || widget.HeightRequest < 0 ? widget.AllocatedHeight : widget.HeightRequest;
+                return new Size(width, height);
             }
 
             return new Size(Width, Height);
         }
         set
         {
+            // A control has no non-client area here, so its client size is its size (Form overrides this).
             this.Widget?.SetSizeRequest(value.Width, value.Height);
+            Size = value;
             RebaseAnchorBaseline();
         }
     }
