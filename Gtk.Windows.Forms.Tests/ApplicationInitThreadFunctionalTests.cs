@@ -14,9 +14,26 @@ public class ApplicationInitThreadFunctionalTests
 {
     private const string ChildVariable = "GTK_WINFORMS_INIT_PROBE";
     private const string HoldVariable = "GTK_WINFORMS_INIT_PROBE_HOLD_MS";
+    private const string OnCallerVariable = "GTK_WINFORMS_INIT_PROBE_ON_CALLER";
     private const string ProbeName = nameof(Probe_InitializesGtkFromAThreadPoolThread);
 
-    [Fact]
+    /// <summary>
+    /// Skipped on macOS: AppKit allows the UI only on the process main thread and aborts the process
+    /// (NSInternalInconsistencyException) when GTK starts on any other thread. The layer cannot move the start-up
+    /// there before GTK exists, so on macOS the first <c>Application.Init</c> must come from the main thread.
+    /// </summary>
+    private sealed class NotOnMacOSFactAttribute : FactAttribute
+    {
+        public NotOnMacOSFactAttribute()
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                Skip = "macOS allows GTK only on the process main thread; GTK cannot start on a thread-pool thread there.";
+            }
+        }
+    }
+
+    [NotOnMacOSFact]
     public void FirstInitOnAThreadPoolThread_DoesNotKillTheProcess()
     {
         var assembly = typeof(ApplicationInitThreadFunctionalTests).Assembly.Location;
@@ -66,6 +83,11 @@ public class ApplicationInitThreadFunctionalTests
             start.Environment[ChildVariable] = "1";
             start.Environment[HoldVariable] = "6000";
             start.Environment["GTK_TESTS_SKIP_PREINIT"] = "1";
+            if (OperatingSystem.IsMacOS())
+            {
+                // The registration is what this test checks; on macOS GTK can start only on the main thread.
+                start.Environment[OnCallerVariable] = "1";
+            }
             return Process.Start(start)!;
         }).ToList();
         try
@@ -116,7 +138,7 @@ public class ApplicationInitThreadFunctionalTests
             return;
         }
 
-        var result = Task.Run(() =>
+        Func<(bool, bool, bool)> init = () =>
         {
             try
             {
@@ -129,7 +151,11 @@ public class ApplicationInitThreadFunctionalTests
                 Console.Error.WriteLine("PROBE FAILURE: " + ex);
                 throw;
             }
-        }).GetAwaiter().GetResult();
+        };
+        // On the calling (main) thread only when a test asks for it; otherwise on a thread-pool thread.
+        var result = Environment.GetEnvironmentVariable(OnCallerVariable) == "1"
+            ? init()
+            : Task.Run(init).GetAwaiter().GetResult();
 
         Assert.True(result.Item1, "Application.Init returned no application");
         Assert.True(result.Item2, "a second Init must return the same application");
