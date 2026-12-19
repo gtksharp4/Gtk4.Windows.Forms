@@ -76,8 +76,9 @@ public partial class CheckBox : ButtonBase
     /// </value>
     public bool Checked
     {
-        get { return self.Active; }
-        set { self.Active = value; if (self.IsRealized) { self.Inconsistent = false; } }
+        // As in WinForms, Indeterminate counts as checked (the GTK button is inconsistent, not active).
+        get { return self.Active || self.Inconsistent; }
+        set { CheckState = value ? CheckState.Checked : CheckState.Unchecked; }
     }
 
     /// <summary>
@@ -89,7 +90,13 @@ public partial class CheckBox : ButtonBase
     public CheckState CheckState
     {
         get { if (self.Inconsistent == true) { return CheckState.Indeterminate; } else { return self.Active ? CheckState.Checked : CheckState.Unchecked; } }
-        set { self.Inconsistent = value == CheckState.Indeterminate; self.Active = value == CheckState.Checked; }
+        set
+        {
+            // Inconsistent goes first so a Toggled raised by Active already sees the new state.
+            self.Inconsistent = value == CheckState.Indeterminate;
+            self.Active = value == CheckState.Checked;
+            RaiseStateChanges();
+        }
     }
 
     /// <summary>
@@ -162,9 +169,29 @@ public partial class CheckBox : ButtonBase
 
     private void Self_Toggled(object sender, EventArgs e)
     {
-        if (CheckedChanged != null && self.IsVisible)
-            CheckedChanged(this, EventArgs.Empty);
-        if (CheckStateChanged != null && self.IsVisible)
-            CheckStateChanged(this, EventArgs.Empty);
+        RaiseStateChanges();
+    }
+
+    private CheckState _reportedState;
+
+    // Raises the events for the difference to the last reported state, whether or not the control is visible,
+    // as in WinForms: CheckedChanged when Checked changed (Indeterminate counts as checked), and
+    // CheckStateChanged for every change of the state.
+    private void RaiseStateChanges()
+    {
+        var state = CheckState;
+        if (state == _reportedState)
+        {
+            return;
+        }
+
+        var checkedChanged = (_reportedState != CheckState.Unchecked) != (state != CheckState.Unchecked);
+        _reportedState = state;
+        if (checkedChanged)
+        {
+            OnCheckedChanged(EventArgs.Empty);
+        }
+
+        OnCheckStateChanged(EventArgs.Empty);
     }
 }
