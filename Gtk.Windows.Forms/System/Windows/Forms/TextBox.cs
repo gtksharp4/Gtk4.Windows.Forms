@@ -614,9 +614,10 @@ public partial class TextBox : TextBoxBase
         }
     }
 
+    // Focus() leaves the selection as it is, as in WinForms: a plain GrabFocus selects all the text of an entry.
     public override bool Focus() => multiline
         ? multilineSelf.TextView.GrabFocus()
-        : self.GrabFocus();
+        : self.GrabFocusWithoutSelecting();
 
     /// <summary>
     /// Raises the KeyDown event.

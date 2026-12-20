@@ -566,4 +566,30 @@ public class TextBoxTests
 
         Assert.NotNull(gtkControl);
     }
+
+    [Fact]
+    public void Focus_KeepsTheCaretWhereItWas()
+    {
+        // WinForms Focus() leaves the selection alone; GtkEntry selects all of its text when it grabs the focus.
+        var form = new Form();
+        var textBox = new TextBox { Text = "hello world" };
+        form.Controls.Add(textBox);
+        int? start = null;
+        int? length = null;
+
+        form.Shown += (s, e) =>
+        {
+            textBox.SelectionStart = textBox.TextLength;
+            textBox.Focus();
+            Application.DoEvents();
+            start = textBox.SelectionStart;
+            length = textBox.SelectionLength;
+            form.Close();
+        };
+
+        form.ShowDialog();
+
+        Assert.Equal(11, start);
+        Assert.Equal(0, length);
+    }
 }
