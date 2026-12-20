@@ -5154,6 +5154,12 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// (EventControllerScroll) and focus (EventControllerFocus) onto the widget and re-raises the matching
     /// WinForms events. Coordinates arrive widget-relative, which is already the WinForms client space.
     /// </summary>
+    /// <summary>
+    /// Gets a value indicating whether the control raises <c>KeyDown</c> and <c>KeyPress</c> from a capture-phase
+    /// controller of its own, so that the bubble-phase controller below does not raise them a second time.
+    /// </summary>
+    internal virtual bool RaisesKeyDownInCapture => false;
+
     private void AttachInputControllers(Gtk.Widget widget)
     {
         var motion = new Gtk.EventControllerMotion();
@@ -5203,6 +5209,12 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         var key = new Gtk.EventControllerKey();
         key.KeyPressed += (o, a) =>
         {
+            if (RaisesKeyDownInCapture)
+            {
+                // Already raised for this key, before the native widget handled it.
+                return;
+            }
+
             var keys = MapGtkKey(a.Keyval, a.Keycode, a.State, out var mappedChar);
             var keyArgs = new KeyEventArgs(keys);
             OnKeyDown(keyArgs);

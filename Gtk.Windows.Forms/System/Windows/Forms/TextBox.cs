@@ -59,7 +59,6 @@ public partial class TextBox : TextBoxBase
         self.Halign = Gtk.Align.Fill;
         self.Hexpand = true;
         self.Changed += Self_Changed;
-        self.TextInserted += Self_TextInserted;
         multilineSelf.Halign = Gtk.Align.Fill;
         multilineSelf.Valign = Gtk.Align.Fill;
         multilineSelf.Hexpand = true;
@@ -69,6 +68,11 @@ public partial class TextBox : TextBoxBase
         var enterKey = EnterKeyController = new Gtk.EventControllerKey { PropagationPhase = Gtk.PropagationPhase.Capture };
         enterKey.KeyPressed += (o, a) => a.RetVal = HandleEnterKey(a.Keyval, a.State);
         multilineSelf.TextView.AddController(enterKey);
+        // The text widgets consume Enter, Escape and the characters they insert before the bubble-phase
+        // controller of Control sees them: the key events are raised before them, from the capture phase.
+        var keyController = KeyController = new Gtk.EventControllerKey { PropagationPhase = Gtk.PropagationPhase.Capture };
+        keyController.KeyPressed += (o, a) => a.RetVal = HandleKeyPressed(a.Keyval, a.Keycode, a.State);
+        widget.AddController(keyController);
         // Gtk 4: this per-control raw-event handler used a removed *EventArgs type; control-specific
         // input is re-wired via event controllers / native signals and verified at runtime (migration #11).
     }
@@ -744,19 +748,81 @@ public partial class TextBox : TextBoxBase
         _lastText = Text;
     }
 
-    private void Self_TextInserted(object o, TextInsertedArgs args)
+    /// <summary>
+    /// The capture-phase key controller of the wrapper, which raises the key events (a seam for tests).
+    /// </summary>
+    internal Gtk.EventControllerKey KeyController { get; }
+
+    /// <inheritdoc />
+    internal override bool RaisesKeyDownInCapture => true;
+
+    /// <summary>
+    /// Raises <see cref="Control.PreviewKeyDown" />, <see cref="KeyDown" /> and <see cref="Control.KeyPress" /> for a key
+    /// pressed in the box, before the text widget handles it. Returns <see langword="true" /> when a handler consumed
+    /// the key, which then does not reach the text widget.
+    /// </summary>
+    internal bool HandleKeyPressed(uint keyval, uint keycode, Gdk.ModifierType state)
     {
-        if (KeyDown != null && this.GetType().Name == "TextBox" && !string.IsNullOrEmpty(args.Text))
+        var keyData = MapGtkKey(keyval, keycode, state, out _);
+        var preview = new PreviewKeyDownEventArgs(keyData);
+        OnPreviewKeyDown(preview);
+
+        // Tab is a dialog key, as in WinForms: it moves the focus (GTK does that) without KeyDown, unless the box
+        // takes it as input.
+        if ((keyData & Keys.KeyCode) == Keys.Tab && !preview.IsInputKey && !(multiline && AcceptsTab))
         {
-            var keytext = args.Text.ToUpper();
-            if (char.IsNumber(args.Text[0]))
-                keytext = "D" + keytext;
-            var keyv = Enum.GetValues(typeof(Keys)).Cast<Keys>().Where(k =>
-            {
-                return Enum.GetName(typeof(Keys), k) == keytext;
-            });
-            foreach (var key in keyv)
-                OnKeyDown(new KeyEventArgs(key));
+            return false;
         }
+
+        var keyArgs = new KeyEventArgs(keyData);
+        OnKeyDown(keyArgs);
+        if (keyArgs.SuppressKeyPress)
+        {
+            return true;
+        }
+
+        // As with WM_KEYDOWN and WM_CHAR, Handled on KeyDown stops a key's own action but not the character it types.
+        var character = KeyChar(keyval, state);
+        if (character == null)
+        {
+            return keyArgs.Handled;
+        }
+
+        var pressArgs = new KeyPressEventArgs(character.Value);
+        OnKeyPress(pressArgs);
+        return pressArgs.Handled;
+    }
+
+    // The character a key types, for KeyPress: Latin-1 keysyms are their code point and Unicode keysyms are
+    // 0x01000000 plus it. Keys that type nothing, and any key with Control or Alt, have none.
+    private static char? KeyChar(uint keyval, Gdk.ModifierType state)
+    {
+        if ((state & (Gdk.ModifierType.ControlMask | Gdk.ModifierType.AltMask)) != 0)
+        {
+            return null;
+        }
+
+        switch (keyval)
+        {
+            case 0xff0d: // Return
+            case 0xff8d: // KP_Enter
+                return '\r';
+            case 0xff1b: // Escape
+                return '\x1b';
+            case 0xff08: // BackSpace
+                return '\b';
+        }
+
+        if ((keyval >= 0x20 && keyval <= 0x7e) || (keyval >= 0xa0 && keyval <= 0xff))
+        {
+            return (char)keyval;
+        }
+
+        if ((keyval & 0xff000000) == 0x01000000 && (keyval & 0x00ffffff) <= 0xffff)
+        {
+            return (char)(keyval & 0xffff);
+        }
+
+        return null;
     }
 }
