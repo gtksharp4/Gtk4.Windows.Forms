@@ -401,6 +401,51 @@ public class ViewerHostingFunctionalTests
         }
     }
 
+    // Re-applies the unchanged bounds of its child while painting, as a viewer that keeps a floating editor over its content does.
+    private sealed class RepositioningUserControl : UserControl
+    {
+        public Control? Child;
+        public int Paints;
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Paints++;
+            e.Graphics.FillRectangle(gtk::System.Drawing.Brushes.White, 0, 0, Width, Height);
+            Child?.SetBounds(40, 30, 80, 40);
+        }
+    }
+
+    [Fact]
+    public void UserControl_ChildBoundsReappliedUnchangedDuringPaint_KeepTheChildDrawn()
+    {
+        var form = new Form { ClientSize = new Drawing.Size(300, 200) };
+        Gtk.Windows.Forms.Automation.UiAutomation.Initialize();
+        var viewer = new RepositioningUserControl { Dock = DockStyle.Fill };
+        var child = new Panel { BackColor = Drawing.Color.Red };
+        viewer.Controls.Add(child);
+        child.SetBounds(40, 30, 80, 40);
+        form.Controls.Add(viewer);
+        try
+        {
+            form.Show();
+            Settle(form);
+            viewer.Child = child;
+            viewer.Invalidate();
+            var paints = viewer.Paints;
+            Assert.True(PumpUntil(() => viewer.Paints > paints), "the user control did not paint again");
+
+            // An unchanged size must not queue a new allocation: GTK skips drawing a widget without a current
+            // allocation, so a resize queued from inside the paint hid every child of the user control.
+            using var shot = Gtk.Windows.Forms.Automation.UiCapture.Capture(viewer);
+            var pixel = shot.GetPixel(40 + 40, 30 + 20);
+            Assert.True(pixel.R > 200 && pixel.G < 80 && pixel.B < 80, $"the child is not drawn: {pixel}");
+        }
+        finally
+        {
+            form.Close();
+        }
+    }
+
     [Fact]
     public void ListViewItem_Bounds_AreTheTileOfAnOwnerDrawnListView()
     {

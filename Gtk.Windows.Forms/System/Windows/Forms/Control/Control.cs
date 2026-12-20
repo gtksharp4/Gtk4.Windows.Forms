@@ -1935,6 +1935,8 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         set
         {
             _size = value;
+            var widget = this.Widget;
+            var requestBefore = widget == null ? default : (widget.WidthRequest, widget.HeightRequest);
             _sizeAssignmentDepth++;
             try
             {
@@ -1947,7 +1949,11 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
             }
 
             RaiseResizeFromAssignment();
-            if (this.Widget != null && this.Widget.IsRealized && this.Widget.Parent is Gtk.Widget con)
+            // An unchanged size is a no-op, as in WinForms. A resize queued from inside a paint (a control that
+            // re-applies a child's bounds while painting) left the parent without an allocation, and GTK does not
+            // draw such a widget: every child disappeared, frame after frame.
+            if (widget != null && widget.IsRealized && widget.Parent is Gtk.Widget con
+                && (widget.WidthRequest, widget.HeightRequest) != requestBefore)
             {
                 con.QueueResize();
                 con.QueueResize(); // Gtk4: Container.ResizeChildren removed; QueueResize re-runs allocation
