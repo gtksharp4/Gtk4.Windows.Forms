@@ -9,6 +9,7 @@ namespace System.Windows.Forms;
 /// <filterpriority>
 /// 2
 /// </filterpriority>
+[TypeConverter(typeof(PaddingConverter))]
 public struct Padding
 {
 

@@ -23,6 +23,17 @@ public class ContainerControl : ScrollableControl, IContainerControl
     }
 
     /// <summary>
+    /// Gets the form that the container control is assigned to, or <see langword="null" /> when it is not
+    /// on a form.
+    /// </summary>
+    /// <remarks>
+    /// As in WinForms this is the form found by walking up from the control's parent, so a container that
+    /// is not yet added to a form returns <see langword="null" />. <see cref="T:System.Windows.Forms.Form" />
+    /// hides it with its own owner-form property, which predates this one.
+    /// </remarks>
+    public Form? ParentForm => Parent?.FindForm();
+
+    /// <summary>
     /// Gets or sets the dimensions the control was designed against.
     /// </summary>
     /// <remarks>
@@ -187,7 +198,7 @@ public class ContainerControl : ScrollableControl, IContainerControl
     /// Measures the average character width and the line height of the current font, which is what
     /// <see cref="F:System.Windows.Forms.AutoScaleMode.Font" /> scales against.
     /// </summary>
-    private SizeF GetFontAutoScaleDimensions()
+    internal SizeF GetFontAutoScaleDimensions()
     {
         // Control.Font is null until one is assigned, and it is deliberately left that way: returning a
         // hardcoded fallback from the property overrides the GTK theme font and shifts text metrics

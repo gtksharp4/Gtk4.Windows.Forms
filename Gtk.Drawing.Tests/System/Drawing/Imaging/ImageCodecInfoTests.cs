@@ -92,21 +92,25 @@ public class ImageCodecInfoTests
     }
 
     [Fact]
-    public void GetImageDecoders_ReturnsArray_NotNull()
+    public void GetImageDecoders_ReturnsTheBuiltInCodecs()
     {
         var result = ImageCodecInfo.GetImageDecoders();
 
         Assert.NotNull(result);
-        Assert.Single((IEnumerable)result); // based on current implementation
+        Assert.All(result, codec => Assert.NotNull(codec));
+        Assert.Contains(result, c => c.MimeType == "image/png");
+        Assert.All(result, c => Assert.True((c.Flags & ImageCodecFlags.Decoder) != 0));
     }
 
     [Fact]
-    public void GetImageEncoders_ReturnsArray_NotNull()
+    public void GetImageEncoders_ReturnsTheBuiltInCodecs()
     {
         var result = ImageCodecInfo.GetImageEncoders();
 
         Assert.NotNull(result);
-        Assert.Single((IEnumerable)result); // based on current implementation
+        Assert.All(result, codec => Assert.NotNull(codec));
+        Assert.Contains(result, c => c.MimeType == "image/jpeg");
+        Assert.All(result, c => Assert.True((c.Flags & ImageCodecFlags.Encoder) != 0));
     }
 
     [Fact]
@@ -116,14 +120,30 @@ public class ImageCodecInfoTests
         var decoders = ImageCodecInfo.GetImageDecoders();
 
         Assert.NotSame(encoders, decoders);
+        Assert.NotSame(encoders[0], ImageCodecInfo.GetImageEncoders()[0]);
+    }
+
+    [Theory]
+    [InlineData("image/png", "png")]
+    [InlineData("image/jpeg", "jpeg")]
+    [InlineData(".jpeg", "jpeg")]
+    [InlineData("image/x-icon", "ico")]
+    [InlineData(".ico", "ico")]
+    [InlineData("image/tiff", "tiff")]
+    [InlineData("image/bmp", "bmp")]
+    [InlineData("image/gif", "gif")]
+    [InlineData("image/webp", null)]
+    public void ResolveEncoding_RecognisesGdiPlusAndFindEncoderMimeTypes(string mime, string? expected)
+    {
+        Assert.Equal(expected, ImageCodecInfo.ResolveEncoding(new ImageCodecInfo { MimeType = mime }));
     }
 
     [Fact]
-    public void ReturnedArrays_AreInitializedWithNullElements()
+    public void ResolveEncoding_PrefersTheFormatId_AndHandlesNull()
     {
-        var codecs = ImageCodecInfo.GetImageEncoders();
-
-        Assert.Single((IEnumerable)codecs);
-        Assert.Null(codecs[0]); // important subtle behavior
+        Assert.Equal("png", ImageCodecInfo.ResolveEncoding(new ImageCodecInfo { FormatID = ImageFormat.Png.Guid, MimeType = "image/jpeg" }));
+        Assert.Equal("jpeg", ImageCodecInfo.ResolveEncoding(new ImageCodecInfo { FilenameExtension = "*.JPG;*.JPEG" }));
+        Assert.Null(ImageCodecInfo.ResolveEncoding(null));
+        Assert.Null(ImageCodecInfo.ResolveEncoding(new ImageCodecInfo()));
     }
 }

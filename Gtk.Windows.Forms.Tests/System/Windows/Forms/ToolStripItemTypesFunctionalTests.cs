@@ -220,6 +220,90 @@ public class ToolStripItemTypesFunctionalTests
     }
 
     [Fact]
+    public void Button_NativeClickedSignalRaisesClickExactlyOnce()
+    {
+        // Regression: the StripToolButton (a Gtk.Button) claims the pointer sequence with its own gesture,
+        // which cancels the item's GestureClick, so clicking a toolbar button never raised Click.
+        Application.Init();
+        var button = new ToolStripButton("Open");
+        var clicks = 0;
+        var mouseClicks = 0;
+        var itemClicks = 0;
+        button.Click += (_, _) => clicks++;
+        button.MouseClick += (_, _) => mouseClicks++;
+        button.DropDownItemClicked += (_, _) => itemClicks++;
+
+        GLib.Signal.Emit(button.self, "clicked");
+
+        Assert.Equal(1, clicks);
+        Assert.Equal(1, mouseClicks);
+        Assert.Equal(1, itemClicks);
+    }
+
+    [Fact]
+    public void Label_NativeClickedSignalRaisesClick()
+    {
+        Application.Init();
+        var label = new ToolStripLabel("Page");
+        var clicks = 0;
+        label.Click += (_, _) => clicks++;
+
+        GLib.Signal.Emit(label.self, "clicked");
+
+        Assert.Equal(1, clicks);
+    }
+
+    [Fact]
+    public void Button_CheckOnClickTogglesCheckedBeforeClick()
+    {
+        // WinForms ToolStripButton.OnClick flips Checked (raising CheckedChanged and CheckStateChanged)
+        // before it raises Click.
+        Application.Init();
+        var button = new ToolStripButton("Antialias") { CheckOnClick = true };
+        var events = new global::System.Collections.Generic.List<string>();
+        button.CheckedChanged += (_, _) => events.Add("CheckedChanged:" + button.Checked);
+        button.CheckStateChanged += (_, _) => events.Add("CheckStateChanged:" + button.CheckState);
+        button.Click += (_, _) => events.Add("Click:" + button.Checked);
+
+        GLib.Signal.Emit(button.self, "clicked");
+        button.PerformClick();
+
+        Assert.Equal(new[]
+        {
+            "CheckedChanged:True", "CheckStateChanged:Checked", "Click:True",
+            "CheckedChanged:False", "CheckStateChanged:Unchecked", "Click:False",
+        }, events);
+    }
+
+    [Fact]
+    public void Button_WithoutCheckOnClickKeepsCheckedOnClick()
+    {
+        var button = new ToolStripButton { Checked = true };
+
+        button.PerformClick();
+
+        Assert.True(button.Checked);
+    }
+
+    [Fact]
+    public void Button_SettingCheckedRaisesChangeEventsOnlyOnChange()
+    {
+        var button = new ToolStripButton();
+        var changed = 0;
+        var stateChanged = 0;
+        button.CheckedChanged += (_, _) => changed++;
+        button.CheckStateChanged += (_, _) => stateChanged++;
+
+        button.Checked = true;
+        button.Checked = true;
+        button.CheckState = CheckState.Indeterminate;
+
+        // Checked->Checked is no change; Checked->Indeterminate changes the state but not Checked.
+        Assert.Equal(1, changed);
+        Assert.Equal(2, stateChanged);
+    }
+
+    [Fact]
     public void MenuItem_PerformClickRaisesClick()
     {
         var item = new ToolStripMenuItem("Open");

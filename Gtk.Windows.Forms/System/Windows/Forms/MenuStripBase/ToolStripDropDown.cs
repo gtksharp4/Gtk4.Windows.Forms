@@ -26,6 +26,9 @@ public partial class ToolStripDropDown : ToolStrip
     /// Initializes a new instance of the
     /// <see cref="T:System.Windows.Forms.ToolStripDropDown" /> class.
     /// </summary>
+    /// <inheritdoc />
+    protected override DockStyle DefaultDock => DockStyle.None;
+
     public ToolStripDropDown() : base()
     {
         // The base ToolStrip ctor built an Items collection that targets its (here hidden) toolbar box, so a

@@ -417,4 +417,83 @@
         </EmbeddedResource>
     </ItemGroup>
     
+    <!-- Gtk.Windows.Forms.Base must depend on Gtk.Resources.Extensions as a package: its empty System.Resources.Extensions
+         assembly has to land in a consumer's output folder to displace Microsoft's, and a PackageReference declared in
+         Gtk.Windows.Forms.Base.props is invisible to a consumer's restore. A ProjectReference or PackageReference here would
+         be a cycle, because Gtk.Resources.Extensions compiles against this project (and restoring the project alone would
+         need the package it builds), so the dependency is added to the nuspec of the packed package instead. -->
+    <UsingTask TaskName="AddNuspecDependency" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+        <ParameterGroup>
+            <PackagePath ParameterType="System.String" Required="true" />
+            <DependencyId ParameterType="System.String" Required="true" />
+            <DependencyVersion ParameterType="System.String" Required="true" />
+        </ParameterGroup>
+        <Task>
+            <Using Namespace="System.IO.Compression" />
+            <Using Namespace="System.Linq" />
+            <Using Namespace="System.Xml.Linq" />
+            <Code Type="Fragment" Language="cs"><![CDATA[
+using (var file = new System.IO.FileStream(PackagePath, System.IO.FileMode.Open, System.IO.FileAccess.ReadWrite))
+using (var zip = new ZipArchive(file, ZipArchiveMode.Update))
+{
+    var entry = zip.Entries.FirstOrDefault(e => e.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase) && e.FullName.IndexOf('/') < 0);
+    if (entry == null)
+    {
+        Log.LogError("No nuspec found in " + PackagePath);
+        return false;
+    }
+
+    XDocument doc;
+    using (var stream = entry.Open())
+    {
+        doc = XDocument.Load(stream);
+    }
+
+    var ns = doc.Root.Name.Namespace;
+    var metadata = doc.Root.Element(ns + "metadata");
+    var dependencies = metadata.Element(ns + "dependencies");
+    if (dependencies == null)
+    {
+        dependencies = new XElement(ns + "dependencies");
+        metadata.Add(dependencies);
+    }
+
+    var containers = dependencies.Elements(ns + "group").ToList();
+    if (containers.Count == 0)
+    {
+        containers.Add(dependencies);
+    }
+
+    var changed = false;
+    foreach (var container in containers)
+    {
+        if (!container.Elements(ns + "dependency").Any(d => (string)d.Attribute("id") == DependencyId))
+        {
+            container.Add(new XElement(ns + "dependency", new XAttribute("id", DependencyId), new XAttribute("version", DependencyVersion)));
+            changed = true;
+        }
+    }
+
+    if (changed)
+    {
+        var name = entry.FullName;
+        entry.Delete();
+        using (var stream = zip.CreateEntry(name).Open())
+        {
+            doc.Save(stream);
+        }
+    }
+}
+]]></Code>
+        </Task>
+    </UsingTask>
+    <Target Name="_AddResourcesExtensionsDependency" AfterTargets="GenerateNuspec"
+            Condition="'$(IsPackable)' == 'true' and '$(PackageId)' == 'Gtk.Windows.Forms.Base'">
+        <PropertyGroup>
+            <_BasePackagePath>$([MSBuild]::EnsureTrailingSlash('$(PackageOutputAbsolutePath)'))$(PackageId).$(PackageVersion).nupkg</_BasePackagePath>
+        </PropertyGroup>
+        <!-- A pack route that skips this rewrite would silently drop the dependency: fail instead. -->
+        <Error Condition="!Exists('$(_BasePackagePath)')" Text="Cannot add the Gtk.Resources.Extensions dependency: $(_BasePackagePath) does not exist." />
+        <AddNuspecDependency PackagePath="$(_BasePackagePath)" DependencyId="Gtk.Resources.Extensions" DependencyVersion="$(PackageVersion)" />
+    </Target>
 </Project>

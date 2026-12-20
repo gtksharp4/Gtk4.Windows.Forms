@@ -23,10 +23,6 @@ public partial class ListBox
         // This is the bitmask used within ItemArray to identify selected objects.
         internal static int SelectedObjectMask = ItemArray.CreateMask();
 
-        private int _count;
-
-        private int _lastVersion;
-
         private readonly ListBox _owner;
 
         private bool _stateDirty;
@@ -42,7 +38,6 @@ public partial class ListBox
         {
             _owner = owner;
             _stateDirty = true;
-            _lastVersion = -1;
         }
 
         /// <summary>
@@ -55,13 +50,7 @@ public partial class ListBox
         {
             get
             {
-                if (_lastVersion != InnerArray.Version)
-                {
-                    _lastVersion = InnerArray.Version;
-                    _count = InnerArray.GetCount(SelectedObjectMask);
-                }
-
-                return _count;
+                return InnerArray.GetCount(SelectedObjectMask);
             }
         }
 
@@ -280,6 +269,7 @@ public partial class ListBox
         /// </summary>
         internal void EnsureUpToDate()
         {
+            _owner.SyncSelectionMask();
         }
 
         // A new internal method used in SelectedIndex getter...

@@ -236,7 +236,21 @@ public abstract class ScrollableBoxBase : Gtk.ScrolledWindow, IControlGtk, IScro
     protected override void OnSnapshot(Gtk.Snapshot snapshot)
     {
         ButtonBase.DrawOverride(snapshot, this, Override, background: true);
+        if (PaintsBelowChildren)
+        {
+            ButtonBase.DrawOverride(snapshot, this, Override, background: false);
+        }
+
         base.OnSnapshot(snapshot);
-        ButtonBase.DrawOverride(snapshot, this, Override, background: false);
+        if (!PaintsBelowChildren)
+        {
+            ButtonBase.DrawOverride(snapshot, this, Override, background: false);
+        }
     }
+
+    /// <summary>
+    /// Gets a value indicating whether <c>Paint</c> is raised before the child widgets are drawn, so that
+    /// docked children (scroll bars) stay visible above what the control paints, as in WinForms.
+    /// </summary>
+    protected virtual bool PaintsBelowChildren => false;
 }

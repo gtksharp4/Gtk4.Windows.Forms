@@ -371,7 +371,7 @@ public class LinkLabelLinksFunctionalTests
         LinkLabel.Link? received = null;
         label.LinkClicked += (_, e) => received = e.Link;
 
-        label.OnLinkClicked(new LinkLabelLinkClickedEventArgs(link));
+        label.RaiseLinkClicked(new LinkLabelLinkClickedEventArgs(link));
 
         Assert.Same(link, received);
         Assert.Equal("https://example.com", received!.LinkData);

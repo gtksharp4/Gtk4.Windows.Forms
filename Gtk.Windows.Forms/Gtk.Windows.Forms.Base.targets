@@ -11,7 +11,9 @@
 	     Language are set in the project body. Set ExcludeApplicationConfiguration to opt out. -->
 	<Target Name="PrepareBuild" BeforeTargets="BeforeBuild">
 		<Message Importance="High" Text='&quot;$(MSBuildThisFileDirectory)..\tools\ResxProcessor.exe&quot; $(TargetFramework) &quot;$(TargetDir)&quot; &quot;$(MSBuildProjectFullPath)&quot;' />
-		<Exec Command='&quot;$(MSBuildThisFileDirectory)..\tools\ResxProcessor.exe&quot; &quot;$(MSBuildProjectDirectory)&quot;' />
+		<!-- The packed ResxProcessor.exe is a Windows executable: elsewhere run the tool DLL through the shared host. -->
+		<Exec Condition="$([MSBuild]::IsOSPlatform('Windows'))" Command='&quot;$(MSBuildThisFileDirectory)..\tools\ResxProcessor.exe&quot; &quot;$(MSBuildProjectDirectory)&quot;' />
+		<Exec Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Command='dotnet &quot;$(MSBuildThisFileDirectory)../tools/ResxProcessor.dll&quot; &quot;$(MSBuildProjectDirectory)&quot;' />
 	</Target>
 	<!-- Convert a WinForms consumer to the GTK compatibility layer: strip the net*-windows platform
 	     moniker from the target framework and remove UseWindowsForms. A build target cannot change the

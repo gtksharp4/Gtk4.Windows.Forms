@@ -376,6 +376,12 @@ public partial class ListBox : ListControl
         }
         set
         {
+            if (value < 0)
+            {
+                ClearSelected();
+                return;
+            }
+
             SelectedItems.SetSelected(value, true);
             for (int i = 0; i < Items.Count; i++)
             {
@@ -402,15 +408,8 @@ public partial class ListBox : ListControl
     {
         get
         {
-            var indexs = new SelectedIndexCollection(this);
-            for (var i = 0; i < Items.Count; i++)
-            {
-                if ((Items.InnerArray.Entries[i]?.State & (int)StateFlags.Selected) != 0)
-                {
-                    indexs.Add(i);
-                }
-            }
-            return indexs;
+            // The collection reads the selection from the list box itself (see SyncSelectionMask).
+            return new SelectedIndexCollection(this);
         }
     }
 
@@ -432,12 +431,18 @@ public partial class ListBox : ListControl
         }
         set
         {
-            ClearSelected();
+            if (_SelectionMode == SelectionMode.One)
+            {
+                ClearSelected();
+            }
+
             if (value != null)
             {
                 var index = _items.IndexOf(value);
-                ClearSelected();
-                Items.InnerArray.Entries[index]?.State |= (int)StateFlags.Selected;
+                if (index >= 0)
+                {
+                    SetSelected(index, true);
+                }
             }
         }
     }
@@ -453,19 +458,7 @@ public partial class ListBox : ListControl
     {
         get
         {
-            var indexs = new SelectedObjectCollection(this);
-            for (var i = 0; i < Items.Count; i++)
-            {
-                if ((Items.InnerArray.Entries[i]?.State & (int)StateFlags.Selected) != 0)
-                {
-                    var value = Items.InnerArray.Entries[i]?.Item;
-                    if (value != null)
-                    {
-                        indexs.Add(value);
-                    }
-                }
-            }
-            return indexs;
+            return new SelectedObjectCollection(this);
         }
     }
 
@@ -687,6 +680,28 @@ public partial class ListBox : ListControl
     public void BeginUpdate()
     {
         IsUpdateing = true;
+    }
+
+    /// <summary>
+    /// Copies the selection of the GTK rows (the flag of an item that has no row yet) into the state bit
+    /// the SelectedItems and SelectedIndices collections read. They used to be filled by calling Add for
+    /// each selected item, which assigned SelectedIndex and so asked for SelectedItems again, without end.
+    /// </summary>
+    internal void SyncSelectionMask()
+    {
+        var array = Items.InnerArray;
+        var mask = SelectedObjectCollection.SelectedObjectMask;
+        for (var i = 0; i < Items.Count; i++)
+        {
+            var row = self.ListBox.GetRowAtIndex(i);
+            var selected = row != null
+                ? row.IsSelected
+                : ((array.Entries[i]?.State ?? 0) & (int)StateFlags.Selected) != 0;
+            if (array.GetState(i, mask) != selected)
+            {
+                array.SetState(i, mask, selected);
+            }
+        }
     }
 
     /// <summary>
@@ -1116,13 +1131,56 @@ public partial class ListBox : ListControl
         //}
     }
 
+    // The rows (not their indices, which move when items are inserted) selected by the application or the user, as of the last change that was not GTK moving focus.
+    private readonly HashSet<Gtk.ListBoxRow> _lastSelection = new();
+    private bool _restoringSelection;
+
     private void ListBox_SelectedRowsChanged(object sender, EventArgs e)
     {
+        if (_restoringSelection)
+        {
+            return;
+        }
+
+        if (SeedingFocus)
+        {
+            // GTK selects the row it gives the initial focus to; WinForms has no selection until one is made.
+            RestoreLastSelection();
+            return;
+        }
+
+        _lastSelection.Clear();
+        foreach (Gtk.ListBoxRow row in self.ListBox.SelectedRows)
+        {
+            _lastSelection.Add(row);
+        }
+
         if (self.ListBox.IsVisible)
         {
             OnSelectedIndexChanged(e);
             OnSelectedValueChanged(e);
             OnSelectedItemChanged(e);
+        }
+    }
+
+    private void RestoreLastSelection()
+    {
+        _restoringSelection = true;
+        try
+        {
+            self.ListBox.UnselectAll();
+            foreach (var row in _lastSelection)
+            {
+                // Rows are remembered by reference, so inserting or removing items does not shift the selection.
+                if (row.Parent == self.ListBox)
+                {
+                    self.ListBox.SelectRow(row);
+                }
+            }
+        }
+        finally
+        {
+            _restoringSelection = false;
         }
     }
 

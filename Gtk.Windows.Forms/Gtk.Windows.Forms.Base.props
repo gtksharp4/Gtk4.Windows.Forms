@@ -8,11 +8,10 @@
        project's ImplicitUsings, which this file, imported before the project body, cannot see. -->
 
   <ItemGroup>
-    <!-- Gtk.Windows.FormsDesigner is NOT listed here: a PackageReference declared in a package's
-         build props is invisible to a consumer's restore, and when a restore does pick it up it
-         collides with the nuspec dependency (NU1504). It reaches a consumer as a dependency of
-         this package, with its Build assets flowing, so its design-time targets are imported. -->
-    <PackageReference Include="Gtk.Resources.Extensions" Version="1.4.2464.*" PrivateAssets="all" />
+    <!-- Gtk.Resources.Extensions is not listed here: it is a package dependency of this package (added to the nuspec by
+         the _AddResourcesExtensionsDependency target of Gtk.Windows.Forms.csproj), and a PackageReference declared in
+         build props is invisible to a consumer's restore and collides with that dependency (NU1504).
+         Gtk.Windows.FormsDesigner below is different: it is PrivateAssets="all" (compile-time only, not a package dependency). -->
     <PackageReference Include="Gtk.Windows.FormsDesigner" Version="1.4.2464.*" PrivateAssets="all" />
   </ItemGroup>
 

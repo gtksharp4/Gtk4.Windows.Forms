@@ -174,15 +174,17 @@ public partial class LinkLabel : Control
     /// <summary>
     /// Raises the Click event.
     /// </summary>
-    protected internal override void OnClick(System.EventArgs e)
+    protected override void OnClick(System.EventArgs e)
     {
         Click?.Invoke(this, e);
     }
 
+    internal void RaiseLinkClicked(System.Windows.Forms.LinkLabelLinkClickedEventArgs e) => OnLinkClicked(e);
+
     /// <summary>
     /// Raises the LinkClicked event.
     /// </summary>
-    protected internal virtual void OnLinkClicked(System.Windows.Forms.LinkLabelLinkClickedEventArgs e)
+    protected virtual void OnLinkClicked(System.Windows.Forms.LinkLabelLinkClickedEventArgs e)
     {
         LinkClicked?.Invoke(this, e);
     }

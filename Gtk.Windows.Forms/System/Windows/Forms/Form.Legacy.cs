@@ -36,7 +36,33 @@ public partial class Form
     public Form[] OwnedForms => _ownedForms.ToArray();
 
     /// <summary>Gets the form that owns this form (its parent in an owner relationship), or <see langword="null" />.</summary>
-    public Form? ParentForm { get; internal set; }
+    public new Form? ParentForm { get; internal set; }
+
+    private Size _autoScaleBaseSize = Size.Empty;
+
+    /// <summary>Gets or sets the base size used for autoscaling of the form (obsolete in WinForms).</summary>
+    /// <remarks>
+    /// Without an assigned value this is the font-derived base size, rounded, as in WinForms. The value is
+    /// stored and read back, but unlike WinForms it does not trigger scaling: this library does not apply
+    /// auto-scaling implicitly (see <see cref="ContainerControl.AutoScaleDimensions" />).
+    /// </remarks>
+    [Obsolete("This property has been deprecated. Use the AutoScaleDimensions property instead.")]
+    public virtual Size AutoScaleBaseSize
+    {
+        get
+        {
+            if (_autoScaleBaseSize.IsEmpty)
+            {
+                var font = GetFontAutoScaleDimensions();
+
+                return new Size((int)Math.Round(font.Width), (int)Math.Round(font.Height));
+            }
+
+            return _autoScaleBaseSize;
+        }
+
+        set => _autoScaleBaseSize = value;
+    }
 
     /// <summary>Adds an owned form to this form.</summary>
     /// <param name="ownedForm">The form to be added.</param>

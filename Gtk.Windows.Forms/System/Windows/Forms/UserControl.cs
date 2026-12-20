@@ -29,18 +29,6 @@ public partial class UserControl : ContainerControl
 
     private readonly Gtk.Overlay contaner;
 
-    private bool Is_Control_Shown;
-
-    /// <summary>
-    /// Occurs when the control is loaded.
-    /// </summary>
-    public override event EventHandler? Load;
-
-    /// <summary>
-    /// Occurs when paint.
-    /// </summary>
-    public override event PaintEventHandler? Paint;
-
     /// <summary>
     /// Occurs when parent changed.
     /// </summary>
@@ -62,13 +50,11 @@ public partial class UserControl : ContainerControl
             Hexpand = false,
             Vexpand = false
         };
-        contaner.AddChild(new Gtk.Fixed() { Halign = Align.Fill, Valign = Align.Fill });
+        contaner.AddChild(new Gtk.DrawingArea() { Halign = Align.Fill, Valign = Align.Fill }); // a DrawingArea, not a Fixed: its Resize drives the dock/anchor pass (Control.HookLayoutParent)
         _controls = new ControlCollection(this, contaner);
         self.Add(contaner);
-        self.Override.Paint += Override_Paint;
         // Gtk 4: this per-control raw-event handler used a removed *EventArgs type; control-specific
         // input is re-wired via event controllers / native signals and verified at runtime (migration #11).
-        self.Shown += Self_Shown;
     }
 
 
@@ -140,13 +126,7 @@ public partial class UserControl : ContainerControl
         base.Dispose(disposing);
     }
 
-    /// <summary>
-    /// Raises the Load event.
-    /// </summary>
-    protected internal new virtual void OnLoad(System.EventArgs e)
-    {
-        Load?.Invoke(this, e);
-    }
+    internal void RaiseLoad(System.EventArgs e) => OnLoad(e);
 
     /// <summary>
     /// Raises the
@@ -172,19 +152,5 @@ public partial class UserControl : ContainerControl
     protected override void OnParentChanged(EventArgs e)
     {
         ParentChanged?.Invoke(this, e);
-    }
-
-    private void Override_Paint(object sender, PaintEventArgs e)
-    {
-        OnPaint(e);
-    }
-
-    private void Self_Shown(object sender, EventArgs e)
-    {
-        if (Is_Control_Shown == false)
-        {
-            Is_Control_Shown = true;
-            OnLoad(EventArgs.Empty);
-        }
     }
 }

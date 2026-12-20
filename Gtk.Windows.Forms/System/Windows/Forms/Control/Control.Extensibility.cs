@@ -206,7 +206,13 @@ public partial class Control
 
     /// <summary>Raises the <see cref="E:System.Windows.Forms.Control.CursorChanged" /> event when the parent's cursor changes.</summary>
     /// <param name="e">An <see cref="T:System.EventArgs" /> that contains the event data.</param>
-    protected virtual void OnParentCursorChanged(EventArgs e) => OnCursorChanged(e);
+    protected virtual void OnParentCursorChanged(EventArgs e)
+    {
+        if (_Cursor == null)
+        {
+            OnCursorChanged(e);
+        }
+    }
 
     /// <summary>Raises the <see cref="E:System.Windows.Forms.Control.EnabledChanged" /> event when the parent's enabled state changes.</summary>
     /// <param name="e">An <see cref="T:System.EventArgs" /> that contains the event data.</param>

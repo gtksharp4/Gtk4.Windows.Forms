@@ -65,7 +65,7 @@ public static class SystemIcons
         {
             // Gtk 4: IconTheme is per-display and LoadIcon (which returned a Pixbuf) is gone — LookupIcon
             // now yields a GtkIconPaintable. Resolve it to a file and load that as a pixbuf.
-            var theme = Gtk.IconTheme.GetForDisplay(Gdk.Display.Default);
+            var theme = GtkRuntime.TryInitializeDisplay() ? Gtk.IconTheme.GetForDisplay(Gdk.Display.Default) : null;
             if (theme != null && theme.HasIcon(themeName))
             {
                 var paintable = theme.LookupIcon(themeName, null, IconSize, 1,

@@ -38,6 +38,49 @@ public class ToolStripItemCollection : List<ToolStripItem>, ICollection, IEnumer
     private readonly ToolStrip? toolStrip;
 
     /// <summary>
+    /// Searches for items by their <see cref="ToolStripItem.Name" />, ignoring case.
+    /// </summary>
+    /// <param name="key">The name to look for.</param>
+    /// <param name="searchAllChildren"><see langword="true" /> to search the drop-down items of the items as well.</param>
+    /// <returns>The matching items, in the order they are found.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="key" /> is <see langword="null" />.</exception>
+    public ToolStripItem[] Find(string key, bool searchAllChildren)
+    {
+        if (key == null)
+        {
+            throw new ArgumentNullException(nameof(key));
+        }
+
+        var found = new List<ToolStripItem>();
+        FindInto(this, key, searchAllChildren, found);
+        return found.ToArray();
+    }
+
+    private static void FindInto(ToolStripItemCollection items, string key, bool searchAllChildren, List<ToolStripItem> found)
+    {
+        foreach (var item in items)
+        {
+            if (string.Equals(item.Name, key, StringComparison.OrdinalIgnoreCase))
+            {
+                found.Add(item);
+            }
+        }
+
+        if (!searchAllChildren)
+        {
+            return;
+        }
+
+        foreach (var item in items)
+        {
+            if (item.DropDownItems is { Count: > 0 } children)
+            {
+                FindInto(children, key, searchAllChildren, found);
+            }
+        }
+    }
+
+    /// <summary>
     /// Initializes a new instance of the
     /// <see cref="T:System.Windows.Forms.ToolStripItemCollection" /> class.
     /// </summary>

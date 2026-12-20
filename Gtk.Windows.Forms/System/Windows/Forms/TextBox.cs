@@ -25,7 +25,12 @@ public partial class TextBox : TextBoxBase
     private readonly RichTextBoxBase multilineSelf = new();
     private readonly TextBoxWidget widget = new();
     private bool multiline;
-    private int maxLength;
+    private int maxLength = 32767;
+    private bool _assigningText;
+    private string _lastText = string.Empty;
+    private char _passwordChar;
+    private bool _useSystemPasswordChar;
+    private bool _acceptsReturn;
 
     /// <summary>
     /// Occurs when a key is pressed while the control has focus.
@@ -49,17 +54,25 @@ public partial class TextBox : TextBoxBase
         self.StyleContext.AddClass("WinFormsSingleLineTextBox");
         self.MaxWidthChars = 1;
         self.WidthChars = 0;
-        self.Valign = Gtk.Align.Start;
+        // Fill the designed height, as the bare entry did before the Stack wrapper.
+        self.Valign = Gtk.Align.Fill;
         self.Halign = Gtk.Align.Fill;
         self.Hexpand = true;
         self.Changed += Self_Changed;
-        self.TextInserted += Self_TextInserted;
         multilineSelf.Halign = Gtk.Align.Fill;
         multilineSelf.Valign = Gtk.Align.Fill;
         multilineSelf.Hexpand = true;
         multilineSelf.Vexpand = true;
         multilineSelf.TextView.Buffer.Changed += MultilineSelf_Changed;
         multilineSelf.TextView.WrapMode = Gtk.WrapMode.WordChar;
+        var enterKey = EnterKeyController = new Gtk.EventControllerKey { PropagationPhase = Gtk.PropagationPhase.Capture };
+        enterKey.KeyPressed += (o, a) => a.RetVal = HandleEnterKey(a.Keyval, a.State);
+        multilineSelf.TextView.AddController(enterKey);
+        // The text widgets consume Enter, Escape and the characters they insert before the bubble-phase
+        // controller of Control sees them: the key events are raised before them, from the capture phase.
+        var keyController = KeyController = new Gtk.EventControllerKey { PropagationPhase = Gtk.PropagationPhase.Capture };
+        keyController.KeyPressed += (o, a) => a.RetVal = HandleKeyPressed(a.Keyval, a.Keycode, a.State);
+        widget.AddController(keyController);
         // Gtk 4: this per-control raw-event handler used a removed *EventArgs type; control-specific
         // input is re-wired via event controllers / native signals and verified at runtime (migration #11).
     }
@@ -71,6 +84,19 @@ public partial class TextBox : TextBoxBase
     /// The GTK control.
     /// </value>
     public override object GtkControl => widget;
+
+    /// <summary>
+    /// Applies the control's style to both editors rather than to their Stack wrapper, whose
+    /// background would otherwise show beside the entry instead of inside it.
+    /// </summary>
+    /// <param name="widget">GTK widget to style (ignored; the editors are styled).</param>
+    protected override void SetStyle(Widget widget)
+    {
+        self.Name = Name;
+        base.SetStyle(self);
+        multilineSelf.TextView.Name = Name;
+        base.SetStyle(multilineSelf.TextView);
+    }
 
     /// <summary>
     /// Gets or sets the lines.
@@ -106,15 +132,17 @@ public partial class TextBox : TextBoxBase
     /// </value>
     public int MaxLength
     {
-        get => multiline ? maxLength : self.MaxLength;
+        // The limit applies to text the user enters only (see EnforceMaxLength): GtkEntry's own max length would
+        // also truncate a programmatic Text, which WinForms does not do, so it is not used.
+        get => maxLength;
         set
         {
-            maxLength = Math.Max(0, value);
-            self.MaxLength = maxLength;
-            if (multiline && maxLength > 0 && Text.Length > maxLength)
+            if (value < 0)
             {
-                multilineSelf.TextView.Buffer.Text = Text.Substring(0, maxLength);
+                throw new ArgumentOutOfRangeException(nameof(value), value, $"Value of '{value}' is not valid for 'MaxLength'. 'MaxLength' must be greater than or equal to 0.");
             }
+
+            maxLength = value;
         }
     }
 
@@ -143,16 +171,26 @@ public partial class TextBox : TextBoxBase
             var currentText = Text;
             multiline = value;
 
-            if (multiline)
+            _assigningText = true;
+            try
             {
-                multilineSelf.TextView.Buffer.Text = currentText;
-                multilineSelf.TextView.Editable = !ReadOnly;
-                multilineSelf.TextView.WrapMode = WordWrap ? Gtk.WrapMode.WordChar : Gtk.WrapMode.None;
+                if (multiline)
+                {
+                    multilineSelf.TextView.Buffer.Text = currentText;
+                    multilineSelf.TextView.Editable = !ReadOnly;
+                    multilineSelf.TextView.WrapMode = WordWrap ? Gtk.WrapMode.WordChar : Gtk.WrapMode.None;
+                }
+                else
+                {
+                    self.Text = currentText;
+                }
             }
-            else
+            finally
             {
-                self.Text = currentText;
+                _assigningText = false;
             }
+
+            _lastText = currentText;
 
             widget.VisibleChildName = multiline ? "multiline" : "single-line";
             OnMultilineChanged(EventArgs.Empty);
@@ -167,8 +205,49 @@ public partial class TextBox : TextBoxBase
     /// </value>
     public virtual char PasswordChar
     {
-        get => self.InvisibleChar;
-        set { self.InvisibleChar = value; self.Visibility = false; }
+        get => _passwordChar;
+        set
+        {
+            _passwordChar = value;
+            ApplyPasswordMask();
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the text is masked with the system password character, which
+    /// takes precedence over <see cref="P:System.Windows.Forms.TextBox.PasswordChar" />.
+    /// </summary>
+    [DefaultValue(false)]
+    public bool UseSystemPasswordChar
+    {
+        get => _useSystemPasswordChar;
+        set
+        {
+            _useSystemPasswordChar = value;
+            ApplyPasswordMask();
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether pressing ENTER in a multiline text box creates a new line of text
+    /// even when the form has an accept button.
+    /// </summary>
+    [DefaultValue(false)]
+    public bool AcceptsReturn
+    {
+        get => _acceptsReturn;
+        set => _acceptsReturn = value;
+    }
+
+    private void ApplyPasswordMask()
+    {
+        var masked = _useSystemPasswordChar || _passwordChar != '\0';
+        if (masked)
+        {
+            self.InvisibleChar = _useSystemPasswordChar ? '\u25CF' : _passwordChar;
+        }
+
+        self.Visibility = !masked;
     }
 
     /// <summary>
@@ -318,14 +397,24 @@ public partial class TextBox : TextBoxBase
             SetTextCore(() =>
             {
                 var newText = value ?? string.Empty;
-                if (multiline)
+                _assigningText = true;
+                try
                 {
-                    multilineSelf.TextView.Buffer.Text = newText;
+                    if (multiline)
+                    {
+                        multilineSelf.TextView.Buffer.Text = newText;
+                    }
+                    else
+                    {
+                        self.Text = newText;
+                    }
                 }
-                else
+                finally
                 {
-                    self.Text = newText;
+                    _assigningText = false;
                 }
+
+                _lastText = Text;
             });
         }
     }
@@ -414,7 +503,9 @@ public partial class TextBox : TextBoxBase
     /// <paramref name="text" />.
     /// </summary>
     /// <param name="text">The replacement text.</param>
-    protected override void ReplaceSelectedTextCore(string text)
+    protected override void ReplaceSelectedTextCore(string text) => WithoutMaxLength(() => ReplaceSelectedTextUnlimited(text));
+
+    private void ReplaceSelectedTextUnlimited(string text)
     {
         int pos;
         if (multiline)
@@ -447,7 +538,9 @@ public partial class TextBox : TextBoxBase
     /// Appends <paramref name="text" /> at the end of the entry.
     /// </summary>
     /// <param name="text">The text to append.</param>
-    protected override void AppendTextCore(string text)
+    protected override void AppendTextCore(string text) => WithoutMaxLength(() => AppendTextUnlimited(text));
+
+    private void AppendTextUnlimited(string text)
     {
         if (multiline)
         {
@@ -471,7 +564,9 @@ public partial class TextBox : TextBoxBase
     /// <param name="text">
     /// The text.
     /// </param>
-    public void InsertTextAtCursor(string text)
+    public void InsertTextAtCursor(string text) => WithoutMaxLength(() => InsertTextAtCursorUnlimited(text));
+
+    private void InsertTextAtCursorUnlimited(string text)
     {
         if (text == null) return;
         if (multiline)
@@ -519,9 +614,10 @@ public partial class TextBox : TextBoxBase
         }
     }
 
+    // Focus() leaves the selection as it is, as in WinForms: a plain GrabFocus selects all the text of an entry.
     public override bool Focus() => multiline
         ? multilineSelf.TextView.GrabFocus()
-        : self.GrabFocus();
+        : self.GrabFocusWithoutSelecting();
 
     /// <summary>
     /// Raises the KeyDown event.
@@ -537,6 +633,10 @@ public partial class TextBox : TextBoxBase
         {
             Override = new GtkControlOverride(this);
             StyleContext.AddClass("TextBox");
+            // Size to the visible page only: a homogeneous stack takes the hidden multiline page's
+            // minimum height too, which made a single-line box taller than its designed bounds.
+            Hhomogeneous = false;
+            Vhomogeneous = false;
         }
 
         public GtkControlOverride Override { get; set; }
@@ -547,33 +647,183 @@ public partial class TextBox : TextBoxBase
         // TextChanged used to be suppressed while the widget was not visible, so bindings with
         // DataSourceUpdateMode.OnPropertyChanged (and any logic keyed on TextChanged before the
         // form is shown) never heard programmatic changes. WinForms raises it unconditionally.
-        OnTextChanged(EventArgs.Empty);
-    }
-
-    private void MultilineSelf_Changed(object sender, EventArgs e)
-    {
-        if (maxLength > 0 && Text.Length > maxLength)
+        if (!multiline && EnforceMaxLength(self.Text, DeleteFromEntry))
         {
-            multilineSelf.TextView.Buffer.Text = Text.Substring(0, maxLength);
             return;
         }
 
         OnTextChanged(EventArgs.Empty);
     }
 
-    private void Self_TextInserted(object o, TextInsertedArgs args)
+    private void MultilineSelf_Changed(object sender, EventArgs e)
     {
-        if (KeyDown != null && this.GetType().Name == "TextBox" && !string.IsNullOrEmpty(args.Text))
+        if (multiline && EnforceMaxLength(multilineSelf.TextView.Buffer.Text, DeleteFromBuffer))
         {
-            var keytext = args.Text.ToUpper();
-            if (char.IsNumber(args.Text[0]))
-                keytext = "D" + keytext;
-            var keyv = Enum.GetValues(typeof(Keys)).Cast<Keys>().Where(k =>
-            {
-                return Enum.GetName(typeof(Keys), k) == keytext;
-            });
-            foreach (var key in keyv)
-                OnKeyDown(new KeyEventArgs(key));
+            return;
         }
+
+        OnTextChanged(EventArgs.Empty);
+    }
+
+    // Without AcceptsReturn, ENTER in a multiline box presses the form's accept button when there is one;
+    // otherwise (and with AcceptsReturn) the text view inserts its new line.
+    // The capture-phase key controller of the multiline text view (a seam for tests, which emit key-pressed on it).
+    internal Gtk.EventControllerKey EnterKeyController { get; }
+
+    private bool HandleEnterKey(uint keyval, Gdk.ModifierType state)
+    {
+        const uint KeyReturn = 0xff0d;
+        const uint KeyKeypadEnter = 0xff8d;
+        if (!multiline || _acceptsReturn || (keyval != KeyReturn && keyval != KeyKeypadEnter)
+            || (state & Gdk.ModifierType.ControlMask) != 0)
+        {
+            return false;
+        }
+
+        if (FindForm()?.AcceptButton is not Control button)
+        {
+            return false;
+        }
+
+        button.PerformClick();
+        return true;
+    }
+
+    private void DeleteFromEntry(int start, int end) => self.DeleteText(start, end);
+
+    private void DeleteFromBuffer(int start, int end)
+    {
+        var buffer = multilineSelf.TextView.Buffer;
+        var startIter = buffer.GetIterAtOffset(start);
+        var endIter = buffer.GetIterAtOffset(end);
+        buffer.Delete(ref startIter, ref endIter);
+    }
+
+    // MaxLength limits what the user types or pastes, not the programmatic API (Text, SelectedText, AppendText,
+    // InsertTextAtCursor), as in WinForms. After an edit that is not one of those, the part of the insertion
+    // that does not fit is removed again; text that was already longer than the limit is left alone. The
+    // insertion is found by comparing with the previous text, not from the caret. Returns true when it removed
+    // text: the deletion raises the change that TextChanged is reported for.
+    private bool EnforceMaxLength(string text, Action<int, int> delete)
+    {
+        var previous = _lastText;
+        _lastText = text;
+        if (_assigningText || maxLength <= 0 || text.Length <= maxLength || text.Length <= previous.Length)
+        {
+            return false;
+        }
+
+        var prefix = 0;
+        var limit = Math.Min(previous.Length, text.Length);
+        while (prefix < limit && previous[prefix] == text[prefix])
+        {
+            prefix++;
+        }
+
+        var suffix = 0;
+        while (suffix < limit - prefix && previous[previous.Length - 1 - suffix] == text[text.Length - 1 - suffix])
+        {
+            suffix++;
+        }
+
+        var excess = text.Length - Math.Max(previous.Length, maxLength);
+        var end = text.Length - suffix;
+        delete(end - excess, end);
+        return true;
+    }
+
+    // Runs a programmatic edit that the MaxLength limit does not apply to.
+    private void WithoutMaxLength(Action edit)
+    {
+        var wasAssigning = _assigningText;
+        _assigningText = true;
+        try
+        {
+            edit();
+        }
+        finally
+        {
+            _assigningText = wasAssigning;
+        }
+
+        _lastText = Text;
+    }
+
+    /// <summary>
+    /// The capture-phase key controller of the wrapper, which raises the key events (a seam for tests).
+    /// </summary>
+    internal Gtk.EventControllerKey KeyController { get; }
+
+    /// <inheritdoc />
+    internal override bool RaisesKeyDownInCapture => true;
+
+    /// <summary>
+    /// Raises <see cref="Control.PreviewKeyDown" />, <see cref="KeyDown" /> and <see cref="Control.KeyPress" /> for a key
+    /// pressed in the box, before the text widget handles it. Returns <see langword="true" /> when a handler consumed
+    /// the key, which then does not reach the text widget.
+    /// </summary>
+    internal bool HandleKeyPressed(uint keyval, uint keycode, Gdk.ModifierType state)
+    {
+        var keyData = MapGtkKey(keyval, keycode, state, out _);
+        var preview = new PreviewKeyDownEventArgs(keyData);
+        OnPreviewKeyDown(preview);
+
+        // Tab is a dialog key, as in WinForms: it moves the focus (GTK does that) without KeyDown, unless the box
+        // takes it as input.
+        if ((keyData & Keys.KeyCode) == Keys.Tab && !preview.IsInputKey && !(multiline && AcceptsTab))
+        {
+            return false;
+        }
+
+        var keyArgs = new KeyEventArgs(keyData);
+        OnKeyDown(keyArgs);
+        if (keyArgs.SuppressKeyPress)
+        {
+            return true;
+        }
+
+        // As with WM_KEYDOWN and WM_CHAR, Handled on KeyDown stops a key's own action but not the character it types.
+        var character = KeyChar(keyval, state);
+        if (character == null)
+        {
+            return keyArgs.Handled;
+        }
+
+        var pressArgs = new KeyPressEventArgs(character.Value);
+        OnKeyPress(pressArgs);
+        return pressArgs.Handled;
+    }
+
+    // The character a key types, for KeyPress: Latin-1 keysyms are their code point and Unicode keysyms are
+    // 0x01000000 plus it. Keys that type nothing, and any key with Control or Alt, have none.
+    private static char? KeyChar(uint keyval, Gdk.ModifierType state)
+    {
+        if ((state & (Gdk.ModifierType.ControlMask | Gdk.ModifierType.AltMask)) != 0)
+        {
+            return null;
+        }
+
+        switch (keyval)
+        {
+            case 0xff0d: // Return
+            case 0xff8d: // KP_Enter
+                return '\r';
+            case 0xff1b: // Escape
+                return '\x1b';
+            case 0xff08: // BackSpace
+                return '\b';
+        }
+
+        if ((keyval >= 0x20 && keyval <= 0x7e) || (keyval >= 0xa0 && keyval <= 0xff))
+        {
+            return (char)keyval;
+        }
+
+        if ((keyval & 0xff000000) == 0x01000000 && (keyval & 0x00ffffff) <= 0xffff)
+        {
+            return (char)(keyval & 0xffff);
+        }
+
+        return null;
     }
 }

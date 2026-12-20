@@ -51,6 +51,7 @@
     <None Include="..\gtksystem-windows-forms\Source\licenses\LICENSE.txt" Pack="true" PackagePath="\" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Gtk.Windows.Forms\Gtk.Windows.Forms.csproj" />
+    <!-- Compile-time only. Gtk.Windows.Forms.Base depends on this package, so a package dependency back on it would be a cycle. -->
+    <ProjectReference Include="..\Gtk.Windows.Forms\Gtk.Windows.Forms.csproj" PrivateAssets="all" />
   </ItemGroup>
 </Project>

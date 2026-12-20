@@ -46,6 +46,61 @@ public class ProcessesTests
     }
 
     [Fact]
+    public void EnterGuard_OwnExecutable_WaitsForEarlierInstancesByName()
+    {
+        var processes = new TestProcesses(2);
+
+        using (processes.EnterGuard())
+        {
+        }
+
+        Assert.Equal(3, processes.CallCount);
+    }
+
+    [Fact]
+    public void EnterGuard_UnderTheSharedDotnetHost_DoesNotWaitForProcessesByName()
+    {
+        // Every MSBuild node is also called "dotnet": waiting for those by name would deadlock the build.
+        var processes = new TestProcesses(int.MaxValue) { SharedHost = true };
+
+        using (processes.EnterGuard())
+        {
+        }
+
+        Assert.Equal(0, processes.CallCount);
+    }
+
+    [Fact]
+    public void EnterGuard_UnderTheSharedDotnetHost_SerializesConcurrentRuns()
+    {
+        var processes = new TestProcesses(0) { SharedHost = true };
+        var inside = 0;
+        var maxInside = 0;
+
+        Parallel.For(0, 4, _ =>
+        {
+            using (processes.EnterGuard())
+            {
+                var now = Interlocked.Increment(ref inside);
+                InterlockedMax(ref maxInside, now);
+                Thread.Sleep(50);
+                Interlocked.Decrement(ref inside);
+            }
+        });
+
+        Assert.Equal(1, maxInside);
+    }
+
+    private static void InterlockedMax(ref int target, int value)
+    {
+        int seen;
+        while (value > (seen = Volatile.Read(ref target)) &&
+               Interlocked.CompareExchange(ref target, value, seen) != seen)
+        {
+        }
+    }
+
+    [Fact]
     public void IsProcessRunning_ShouldReturnNull_WhenNoOtherProcess()
     {
         // Arrange

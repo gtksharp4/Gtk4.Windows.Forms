@@ -73,6 +73,10 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     private BorderStyle _BorderStyle;
 
     private Cursor? _Cursor;
+    private bool _useWaitCursor;
+
+    // True while a form seeds keyboard focus into its first child (see ControlCollection.OwnerContainer_Mapped).
+    internal static bool SeedingFocus;
 
     private DockStyle _dock;
 
@@ -659,7 +663,10 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         // Initialize the child collection so tests using `control.Controls` work
         // (tests expect Controls to be non-null). A container that keeps its children in a more specific
         // collection replaces this via RegisterControlCollection, so the two views cannot disagree.
-        RegisterControlCollection(new ControlCollection(this));
+        var defaultHost = GtkControl as PanelBase;
+        RegisterControlCollection(defaultHost != null && defaultHost == _defaultPanel
+            ? new ControlCollection(this, defaultHost.contaner)
+            : new ControlCollection(this));
 
         var widget = this.Widget;
         if (widget != null)
@@ -1141,6 +1148,17 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         }
     }
 
+    private int _sizeAssignmentDepth;
+
+    // WinForms raises Resize and SizeChanged when the size is assigned, not when the toolkit next lays out.
+    private void RaiseResizeFromAssignment()
+    {
+        if (_sizeAssignmentDepth == 0)
+        {
+            RaiseResizeIfSizeChanged();
+        }
+    }
+
     /// <summary>
     /// Gets or sets the size of the client area.
     /// </summary>
@@ -1165,14 +1183,20 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
             // "the panel width minus 50") compute nonsense. The requested size stands in until it is laid out.
             if (widget.IsMapped && widget.AllocatedWidth > 2 && widget.AllocatedHeight > 2)
             {
-                return new Size(widget.AllocatedWidth, widget.AllocatedHeight);
+                // A control that is not stretched to its cell has the size it was given, even before GTK has
+                // allocated it again (WinForms reports an assigned ClientSize at once).
+                var width = widget.Halign == Gtk.Align.Fill || widget.WidthRequest < 0 ? widget.AllocatedWidth : widget.WidthRequest;
+                var height = widget.Valign == Gtk.Align.Fill || widget.HeightRequest < 0 ? widget.AllocatedHeight : widget.HeightRequest;
+                return new Size(width, height);
             }
 
             return new Size(Width, Height);
         }
         set
         {
+            // A control has no non-client area here, so its client size is its size (Form overrides this).
             this.Widget?.SetSizeRequest(value.Width, value.Height);
+            Size = value;
             RebaseAnchorBaseline();
         }
     }
@@ -1254,11 +1278,38 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual Cursor? Cursor
     {
-        get => _Cursor;
+        // As in WinForms: the wait cursor while UseWaitCursor is set, else the control's own cursor, else its DefaultCursor, else the parent's, else the arrow.
+        get => _useWaitCursor ? Cursors.WaitCursor : CursorWithoutWait;
         set
         {
+            var previous = CursorWithoutWait;
             _Cursor = value;
-            OnCursorChanged(EventArgs.Empty);
+            // While UseWaitCursor is set the resolved cursor is the wait cursor before and after, so as in WinForms
+            // (which compares resolved cursors) nothing changes for the observer and no event is raised.
+            if (!_useWaitCursor && !Equals(previous, value))
+            {
+                OnCursorChanged(EventArgs.Empty);
+            }
+        }
+    }
+
+    // The cursor the control would show without UseWaitCursor: its own, else its DefaultCursor, else the parent's, else the arrow.
+    private Cursor CursorWithoutWait
+    {
+        get
+        {
+            if (_Cursor != null)
+            {
+                return _Cursor;
+            }
+
+            var defaultCursor = DefaultCursor;
+            if (defaultCursor != null && !ReferenceEquals(defaultCursor, Cursors.Default))
+            {
+                return defaultCursor;
+            }
+
+            return _parent?.Cursor ?? Cursors.Default;
         }
     }
 
@@ -1390,7 +1441,8 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     {
         get
         {
-            return _Font!;
+            // WinForms never reports a null font: an unset one is the ambient font of the parent chain, else the default.
+            return _Font ?? Parent?.Font ?? DefaultFont;
         }
         set
         {
@@ -1423,9 +1475,34 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual object? GtkControl
     {
-        get;
-        set;
+        get
+        {
+            // Only reached when no class in the hierarchy overrides the property, i.e. a bare Control (or a
+            // ScrollableControl/ContainerControl) subclassed by user code. Without a widget such a control
+            // never received paint, input or children, so it gets the same widget a Panel uses.
+            if (_gtkControl == null && !_gtkControlReleased)
+            {
+                var panel = new PanelBase();
+                panel.Override.sender = this;
+                _defaultPanel = panel;
+                _gtkControl = panel;
+            }
+
+            return _gtkControl;
+        }
+
+        set
+        {
+            _gtkControl = value;
+            _gtkControlReleased = value == null;
+        }
     }
+
+    private object? _gtkControl;
+
+    private bool _gtkControlReleased;
+
+    private PanelBase? _defaultPanel;
 
     /// <summary>
     /// Gets the handle of the underlying GTK widget.
@@ -1480,6 +1557,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
             var widget = this.Widget;
             widget?.HeightRequest = Math.Max(-1, value);
             RebaseAnchorBaseline();
+            RaiseResizeFromAssignment();
         }
     }
 
@@ -1611,7 +1689,12 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// <summary>
     /// Gets a value indicating whether the underlying handle has been created (realized).
     /// </summary>
-    public virtual bool IsHandleCreated { get => this.Widget != null && this.Widget.Handle != IntPtr.Zero; }
+    public virtual bool IsHandleCreated
+    {
+        // A bare Control owns a widget from construction on, but WinForms reports no handle until one is created,
+        // so for those the handle counts once the widget is realized.
+        get => this.Widget != null && this.Widget.Handle != IntPtr.Zero && (_defaultPanel == null || this.Widget.IsRealized);
+    }
 
     /// <summary>
     /// Gets a value indicating whether the control is mirrored for right-to-left languages.
@@ -1661,9 +1744,21 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual Padding Margin
     {
-        get;
-        set;
+        get => _margin;
+        set
+        {
+            if (_margin.Equals(value))
+            {
+                return;
+            }
+
+            _margin = value;
+            OnMarginChanged(EventArgs.Empty);
+        }
     }
+
+    private Padding _margin;
+    private Padding _padding;
 
     /// <summary>
     /// Gets or sets the maximum size the control can be resized to.
@@ -1747,8 +1842,17 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual Padding Padding
     {
-        get;
-        set;
+        get => _padding;
+        set
+        {
+            if (_padding.Equals(value))
+            {
+                return;
+            }
+
+            _padding = value;
+            OnPaddingChanged(EventArgs.Empty);
+        }
     }
 
     /// <summary>
@@ -1831,9 +1935,25 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         set
         {
             _size = value;
-            Width = value.Width;
-            Height = value.Height;
-            if (this.Widget != null && this.Widget.IsRealized && this.Widget.Parent is Gtk.Widget con)
+            var widget = this.Widget;
+            var requestBefore = widget == null ? default : (widget.WidthRequest, widget.HeightRequest);
+            _sizeAssignmentDepth++;
+            try
+            {
+                Width = value.Width;
+                Height = value.Height;
+            }
+            finally
+            {
+                _sizeAssignmentDepth--;
+            }
+
+            RaiseResizeFromAssignment();
+            // An unchanged size is a no-op, as in WinForms. A resize queued from inside a paint (a control that
+            // re-applies a child's bounds while painting) left the parent without an allocation, and GTK does not
+            // draw such a widget: every child disappeared, frame after frame.
+            if (widget != null && widget.IsRealized && widget.Parent is Gtk.Widget con
+                && (widget.WidthRequest, widget.HeightRequest) != requestBefore)
             {
                 con.QueueResize();
                 con.QueueResize(); // Gtk4: Container.ResizeChildren removed; QueueResize re-runs allocation
@@ -1931,8 +2051,26 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual bool UseWaitCursor
     {
-        get;
-        set;
+        get => _useWaitCursor;
+        set
+        {
+            // As in WinForms the value is passed on to the children that exist now (not to those added later), and
+            // CursorChanged is not raised: the wait cursor is shown over the control and its children.
+            if (_useWaitCursor == value)
+            {
+                return;
+            }
+
+            _useWaitCursor = value;
+            SetCursorStyle();
+            if (Controls is { } children)
+            {
+                foreach (Control child in children)
+                {
+                    child.UseWaitCursor = value;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -2001,6 +2139,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         {
             this.Widget?.WidthRequest = Math.Max(-1, value);
             RebaseAnchorBaseline();
+            RaiseResizeFromAssignment();
         }
     }
 
@@ -2200,7 +2339,22 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     {
         // This ran the delegate on a thread-pool thread, which is the one place WinForms guarantees it
         // will *not* run. Post it to the GTK main loop instead so it executes on the UI thread.
-        return PostToUiThread(() => method.DynamicInvoke(args));
+        return PostToUiThread(() => InvokeDelegate(method, args));
+    }
+
+    /// <summary>
+    /// Calls <paramref name="method" /> for Invoke and BeginInvoke. Like WinForms, an <see cref="EventHandler" /> given
+    /// no arguments receives this control and <see cref="EventArgs.Empty" />.
+    /// </summary>
+    private object? InvokeDelegate(Delegate method, object[]? args)
+    {
+        if ((args == null || args.Length == 0) && method is EventHandler handler)
+        {
+            handler(this, EventArgs.Empty);
+            return null;
+        }
+
+        return method.DynamicInvoke(args);
     }
 
     /// <summary>
@@ -2870,7 +3024,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         // This queued the delegate and returned immediately, so the result was always null and Invoke
         // gave no ordering guarantee at all. WinForms Invoke blocks until the delegate has run.
         object? result = null;
-        MarshalToUiThread(() => result = method?.DynamicInvoke(args));
+        MarshalToUiThread(() => result = method == null ? null : InvokeDelegate(method, args));
 
         return result;
     }
@@ -3141,7 +3295,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// </summary>
     public virtual void ResetCursor()
     {
-        Cursor = Cursors.Default;
+        Cursor = null;
     }
 
     /// <summary>
@@ -3599,6 +3753,9 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         ChangeUICues?.Invoke(this, e);
     }
 
+    /// <summary>Raises <see cref="OnClick" /> for tests and for callers in the library, since WinForms makes it protected.</summary>
+    internal void RaiseOnClick(EventArgs e) => OnClick(e);
+
     /// <summary>
     /// Raises the
     /// <see cref="T:System.Windows.Forms.Control.Click" /> event.
@@ -3608,7 +3765,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// <see cref="T:System.EventArgs" /> instance containing the event data.
     /// </param>
     [EditorBrowsable(EditorBrowsableState.Advanced)]
-    protected internal virtual void OnClick(EventArgs e)
+    protected virtual void OnClick(EventArgs e)
     {
         Click?.Invoke(this, e);
     }
@@ -3651,6 +3808,13 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     protected virtual void OnCursorChanged(System.EventArgs e)
     {
         CursorChanged?.Invoke(this, e);
+        if (Controls is { } children)
+        {
+            foreach (Control child in children)
+            {
+                child.OnParentCursorChanged(e);
+            }
+        }
     }
 
     /// <summary>
@@ -4274,7 +4438,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
                 {
                     if (!Directory.Exists(imgdir))
                         Directory.CreateDirectory(imgdir);
-                    using var imagepixbuf = new Gdk.Pixbuf(this._image.PixbufData);
+                    var imagepixbuf = this._image.Pixbuf!;
                     // Encode via SaveToBuffer + managed write, not Gdk.Pixbuf.Save(filename): the native PNG
                     // file saver segfaults on the macOS Quartz/arm64 runtime (same cause as Image.Save).
                     File.WriteAllBytes(imguri, imagepixbuf.SaveToBuffer("png"));
@@ -4329,7 +4493,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
                     var bgimguri = $"{imgdir}/{widget.Name}_bgimage.png";
                     if (!File.Exists(bgimguri))
                     {
-                        var bgpixbuf = new Gdk.Pixbuf(this._backgroundImage.PixbufData);
+                        var bgpixbuf = this._backgroundImage.Pixbuf!;
                         bgpixbuf.Savev(bgimguri, "png", new string[] { }, new string[] { });
                     }
                     style.AppendFormat(",url(\"{0}\") repeat", ToCssUri(bgimguri));
@@ -4340,7 +4504,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
             }
             else if (this._backgroundImage != null && this._backgroundImage.PixbufData != null)
             {
-                var bgpixbuf = new Gdk.Pixbuf(this._backgroundImage.PixbufData);
+                var bgpixbuf = this._backgroundImage.Pixbuf!;
                 var bgimgdir = Path.Combine("Resources", widget.Name).Replace("\\", "/");
                 var bgimguri = $"{bgimgdir}/{widget.Name}_bgimage.png";
                 if (!File.Exists(bgimguri))
@@ -4405,9 +4569,9 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
                 var color = $"rgba({foreColor.R},{foreColor.G},{foreColor.B},{foreColor.A})";
                 style.AppendFormat("color:{0};", color);
             }
-            if (this.Font != null)
+            if (this._Font != null)
             {
-                var font = this.Font;
+                var font = this._Font;
                 if (font.Unit == GraphicsUnit.Pixel)
                     style.AppendFormat("font-size:{0}px;", font.Size);
                 else if (font.Unit == GraphicsUnit.Inch)
@@ -4699,34 +4863,35 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         var widget = this.Widget;
         if (widget != null && widget.IsRealized)
         {
-            if (_Cursor == null)
+            var shown = _useWaitCursor ? Cursors.WaitCursor : _Cursor;
+            if (shown == null)
             {
                 if (widget.Cursor != null)
                     widget.Cursor = null;
             }
-            else if (!string.IsNullOrEmpty(_Cursor.GdkCursorName))
+            else if (!string.IsNullOrEmpty(shown.GdkCursorName))
             {
                 // Gtk4 removed Gdk.CursorType and the pixbuf cursor ctors; stock cursors map to a Gtk4 named
                 // cursor (see Cursor.GdkCursorName), applied directly with no image decoding.
                 try
                 {
-                    widget.Cursor = new Gdk.Cursor(_Cursor.GdkCursorName, null);
+                    widget.Cursor = new Gdk.Cursor(shown.GdkCursorName, null);
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.GtkLogger.Debug($"Unable to set named cursor '{_Cursor.GdkCursorName}'", ex);
+                    System.Diagnostics.GtkLogger.Debug($"Unable to set named cursor '{shown.GdkCursorName}'", ex);
                     widget.Cursor = null;
                 }
             }
-            else if (_Cursor.CursorPixbuf != null)
+            else if (shown.CursorPixbuf != null)
             {
                 // Image-backed custom cursor: Gtk4 cursors are texture-backed, so wrap the decoded pixbuf in a
                 // Gdk.Texture and build the cursor from it at the control's hotspot (gdk_texture_new_for_pixbuf
                 // + gdk_cursor_new_from_texture).
                 try
                 {
-                    var texture = new Gdk.Texture(_Cursor.CursorPixbuf);
-                    widget.Cursor = new Gdk.Cursor(texture, _Cursor.HotSpot.X, _Cursor.HotSpot.Y, null);
+                    var texture = new Gdk.Texture(shown.CursorPixbuf);
+                    widget.Cursor = new Gdk.Cursor(texture, shown.HotSpot.X, shown.HotSpot.Y, null);
                 }
                 catch (Exception ex)
                 {
@@ -4864,6 +5029,12 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         {
             WidgetRealized = true;
             InitStyle(realizedWidget);
+            // A cursor assigned before the widget existed (the usual designer order) had nowhere to go then.
+            if (_Cursor != null || _useWaitCursor)
+            {
+                SetCursorStyle();
+            }
+
             // Nothing ever raised HandleCreated/HandleDestroyed, so every consumer of them was dead code -
             // including ApplicationContext, which detects its main form closing by subscribing to
             // HandleDestroyed. Realize is the point at which the widget has a real GDK handle.
@@ -4909,6 +5080,48 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
 
 
     private MouseButtons _pressedButtons = MouseButtons.None;
+    internal void HandlePointerMotion(double x, double y) =>
+        OnMouseMove(new MouseEventArgs(_pressedButtons, 0, (int)x, (int)y, 0));
+
+    internal void HandlePointerPressed(MouseButtons button, int nPress, double x, double y)
+    {
+        _pressedButtons |= button;
+        if (nPress == 2 && button == MouseButtons.Left)
+        {
+            Is_DoubleButtonPress = true;
+            OnMouseDoubleClick(new MouseEventArgs(MouseButtons.Left, 2, (int)x, (int)y, 0));
+            OnDoubleClick(EventArgs.Empty);
+        }
+        else
+        {
+            OnMouseDown(new MouseEventArgs(button, 1, (int)x, (int)y, 0));
+        }
+    }
+
+    internal void HandlePointerReleased(MouseButtons button, bool clickComesFromButton, double x, double y)
+    {
+        _pressedButtons &= ~button;
+        // With the pointer held (implicit grab) the release can land outside the control; WinForms then
+        // raises MouseUp but no Click. A control without a size has no bounds to test against.
+        var width = Width;
+        var height = Height;
+        var inside = width <= 0 || height <= 0 || (x >= 0 && y >= 0 && x < width && y < height);
+        if (!clickComesFromButton && button == MouseButtons.Left && Is_DoubleButtonPress == false && inside)
+        {
+            OnClick(EventArgs.Empty);
+            OnMouseClick(new MouseEventArgs(button, 1, (int)x, (int)y, 0));
+        }
+
+        OnMouseUp(new MouseEventArgs(button, 1, (int)x, (int)y, 0));
+        if (button == MouseButtons.Right && ContextMenuStrip != null)
+        {
+            // Pop the shortcut menu up at the click point, anchored to this control's widget.
+            ContextMenuStrip.Show(this, (int)x, (int)y);
+        }
+
+        Is_DoubleButtonPress = false;
+    }
+
     private static MouseButtons GtkButtonToWinForms(uint button) => button switch
     {
         1 => MouseButtons.Left,
@@ -4917,7 +5130,7 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         _ => MouseButtons.None,
     };
 
-    private static Keys MapGtkKey(uint keyval, uint keycode, Gdk.ModifierType state, out int mappedChar)
+    internal static Keys MapGtkKey(uint keyval, uint keycode, Gdk.ModifierType state, out int mappedChar)
     {
         var gkey = (Gdk.Key)keyval;
         var keys = (Keys)keycode;
@@ -4941,11 +5154,19 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
     /// (EventControllerScroll) and focus (EventControllerFocus) onto the widget and re-raises the matching
     /// WinForms events. Coordinates arrive widget-relative, which is already the WinForms client space.
     /// </summary>
+    /// <summary>
+    /// Gets a value indicating whether the control raises <c>KeyDown</c> and <c>KeyPress</c> from a capture-phase
+    /// controller of its own, so that the bubble-phase controller below does not raise them a second time.
+    /// </summary>
+    internal virtual bool RaisesKeyDownInCapture => false;
+
     private void AttachInputControllers(Gtk.Widget widget)
     {
         var motion = new Gtk.EventControllerMotion();
-        motion.Motion += (o, a) =>
-            OnMouseMove(new MouseEventArgs(_pressedButtons, 0, (int)a.X, (int)a.Y, 0));
+        // While a button is held GTK keeps delivering the pointer to the widget that received the press (an
+        // implicit grab), even outside its bounds; the coordinates are then outside 0..Width/Height and are
+        // passed on unclipped, as the WinForms mouse capture does.
+        motion.Motion += (o, a) => HandlePointerMotion(a.X, a.Y);
         motion.Enter += (o, a) =>
         {
             OnMouseEnter(EventArgs.Empty);
@@ -4967,38 +5188,9 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         var isButtonWidget = widget is Gtk.Button;
 
         var click = new Gtk.GestureClick { Button = 0 };
-        click.Pressed += (o, a) =>
-        {
-            var button = GtkButtonToWinForms(click.CurrentButton);
-            _pressedButtons |= button;
-            if (a.NPress == 2 && button == MouseButtons.Left)
-            {
-                Is_DoubleButtonPress = true;
-                OnMouseDoubleClick(new MouseEventArgs(MouseButtons.Left, 2, (int)a.X, (int)a.Y, 0));
-                OnDoubleClick(EventArgs.Empty);
-            }
-            else
-            {
-                OnMouseDown(new MouseEventArgs(button, 1, (int)a.X, (int)a.Y, 0));
-            }
-        };
+        click.Pressed += (o, a) => HandlePointerPressed(GtkButtonToWinForms(click.CurrentButton), a.NPress, a.X, a.Y);
         click.Released += (o, a) =>
-        {
-            var button = GtkButtonToWinForms(click.CurrentButton);
-            _pressedButtons &= ~button;
-            if (!isButtonWidget && button == MouseButtons.Left && Is_DoubleButtonPress == false)
-            {
-                OnClick(EventArgs.Empty);
-                OnMouseClick(new MouseEventArgs(button, 1, (int)a.X, (int)a.Y, 0));
-            }
-            OnMouseUp(new MouseEventArgs(button, 1, (int)a.X, (int)a.Y, 0));
-            if (button == MouseButtons.Right && ContextMenuStrip != null)
-            {
-                // Pop the shortcut menu up at the click point, anchored to this control's widget.
-                ContextMenuStrip.Show(this, (int)a.X, (int)a.Y);
-            }
-            Is_DoubleButtonPress = false;
-        };
+            HandlePointerReleased(GtkButtonToWinForms(click.CurrentButton), isButtonWidget, a.X, a.Y);
         widget.AddController(click);
 
         // Raise WinForms Click from the button's native Clicked signal (also covers keyboard activation via
@@ -5017,6 +5209,12 @@ public partial class Control : Component, IControl, ISynchronizeInvoke, ICompone
         var key = new Gtk.EventControllerKey();
         key.KeyPressed += (o, a) =>
         {
+            if (RaisesKeyDownInCapture)
+            {
+                // Already raised for this key, before the native widget handled it.
+                return;
+            }
+
             var keys = MapGtkKey(a.Keyval, a.Keycode, a.State, out var mappedChar);
             var keyArgs = new KeyEventArgs(keys);
             OnKeyDown(keyArgs);

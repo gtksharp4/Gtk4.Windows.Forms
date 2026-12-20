@@ -175,6 +175,10 @@ public partial class Form : ContainerControl, IWin32Window
             // stays freely resizable, as a WinForms form is. Height only - constraining the width here also
             // perturbs the scroller's width negotiation.
             self.ContentArea.SetSizeRequest(-1, value.Height);
+            if (self.IsMapped && _clientShortfallApplied)
+            {
+                ResizeMappedWindow(value);
+            }
             // Until the shortfall is applied the window grows to this client height after opening; that is
             // compensation for the titlebar, not a resize, so anchored children must not follow it.
             if (!_clientShortfallApplied && !afterPositioning)
@@ -258,9 +262,19 @@ public partial class Form : ContainerControl, IWin32Window
     /// </summary>
     public DialogResult DialogResult
     {
-        get;
-        set;
+        get => _dialogResult;
+        set
+        {
+            _dialogResult = value;
+            // As in WinForms, assigning a result to a form shown with ShowDialog dismisses it.
+            if (value != DialogResult.None && self.ModalLoop != null)
+            {
+                Close();
+            }
+        }
     }
+
+    private DialogResult _dialogResult;
 
     private IButtonControl? _acceptButton;
     private IButtonControl? _cancelButton;
@@ -397,7 +411,7 @@ public partial class Form : ContainerControl, IWin32Window
             return null;
         }
 
-        return icon.Pixbuf ?? (icon.PixbufData != null ? new Gdk.Pixbuf(icon.PixbufData) : null);
+        return icon.Pixbuf;
     }
 
     /// <summary>
@@ -1007,7 +1021,9 @@ public partial class Form : ContainerControl, IWin32Window
         if (_Created == false && self.IsRealized == false)
         {
             _Created = true;
-            if (owner != null && owner is Form parent)
+            // A control may own a dialog (a drop-down shown by ShowDialog(this)); its owner is the form that hosts it.
+            var parent = owner as Form ?? (owner as Control)?.FindForm();
+            if (parent != null)
             {
                 Owner = parent;
             }
@@ -1530,6 +1546,113 @@ public partial class Form : ContainerControl, IWin32Window
 
         _clientShortfallApplied = true;
         content.SetSizeRequest(-1, -1);
+    }
+
+    /// <summary>
+    /// Resizes a window that is already on screen so its client area becomes <paramref name="client" />.
+    /// Gtk4 ignores a new default size for a mapped window, so the size is first requested of the content
+    /// (which grows the window) and, for a smaller target, the window is asked to shrink by presenting it
+    /// again at its new default size; the request is dropped once the client has reached the target.
+    /// </summary>
+    private void ResizeMappedWindow(Size client)
+    {
+        // GTK settles a resize over several frames and only honours the next one once the window is back to
+        // normal, so a resize that arrives meanwhile waits for the one in progress to finish.
+        if (_mappedResizeActive)
+        {
+            _mappedResizePending = client;
+
+            return;
+        }
+
+        _mappedResizeActive = true;
+        var content = self.ContentArea;
+        // The default size is the whole window, which on some backends includes a client-side-decoration titlebar.
+        // The window is already on screen, so that chrome is what it has beyond its client area; asking for the
+        // client size alone would leave the client short by it.
+        var windowWidth = client.Width + Math.Max(0, self.AllocatedWidth - content.AllocatedWidth);
+        var windowHeight = client.Height + Math.Max(0, self.AllocatedHeight - content.AllocatedHeight);
+        content.SetSizeRequest(client.Width, client.Height);
+        // The content-fit pass raised this minimum to what the controls needed when the form opened; the
+        // caller now decides the size, as a WinForms form can be made smaller than its content.
+        self.ScrolledView.MinContentHeight = 0;
+        var wasResizable = self.Resizable;
+        self.Resizable = false;
+        self.SetDefaultSize(windowWidth, windowHeight);
+        var attempts = 0;
+        var stableTicks = 0;
+        var corrections = 0;
+        var lastSize = Size.Empty;
+        GLib.Timeout.Add(30, () =>
+        {
+            if (IsDisposed || self.ContentArea == null)
+            {
+                return false;
+            }
+
+            var actual = new Size(self.ContentArea.AllocatedWidth, self.ContentArea.AllocatedHeight);
+            if (actual == client)
+            {
+                FinishMappedResize(wasResizable);
+                return false;
+            }
+
+            stableTicks = actual == lastSize ? stableTicks + 1 : 0;
+            lastSize = actual;
+            // A window that has not reached the size asked for is a resize that has not happened yet (it lags by
+            // several frames, more on a slow display); one that reached it and still has a short client lost part of
+            // its size to chrome the measurement missed, so it is asked for that much more.
+            if (stableTicks >= 10 && corrections < 3 && self.AllocatedWidth >= windowWidth && self.AllocatedHeight >= windowHeight
+                && (actual.Width < client.Width || actual.Height < client.Height))
+            {
+                corrections++;
+                stableTicks = 0;
+                windowWidth += Math.Max(0, client.Width - actual.Width);
+                windowHeight += Math.Max(0, client.Height - actual.Height);
+                self.SetDefaultSize(windowWidth, windowHeight);
+            }
+
+            if (++attempts < 120)
+            {
+                return true;
+            }
+
+            FinishMappedResize(wasResizable);
+            return false;
+        });
+    }
+
+    private bool _mappedResizeActive;
+
+    private Size? _mappedResizePending;
+
+    private void FinishMappedResize(bool wasResizable)
+    {
+        // Dropping the request lets a resizable window fall back to its default size, which is the whole window
+        // (titlebar included) as it was asked, not as it came out: the window would shrink by the height of its
+        // chrome and take the client area with it. The default is set to the size the window has reached first.
+        if (self.AllocatedWidth > 1 && self.AllocatedHeight > 1)
+        {
+            self.SetDefaultSize(self.AllocatedWidth, self.AllocatedHeight);
+        }
+
+        self.ContentArea.SetSizeRequest(-1, -1);
+        self.Resizable = wasResizable;
+        _mappedResizeActive = false;
+        if (_mappedResizePending is { } next)
+        {
+            _mappedResizePending = null;
+            // One frame later, so the window is back to resizable before it is asked to change again.
+            GLib.Timeout.Add(60, () =>
+            {
+                if (!IsDisposed && self.ContentArea != null)
+                {
+                    ResizeMappedWindow(next);
+                }
+
+                return false;
+            });
+        }
     }
 
     /// <summary>Whether the designed-client-size correction has already been applied to this window.</summary>

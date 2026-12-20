@@ -592,6 +592,103 @@ public sealed partial class Application
         ".MenuItemButton:not(.MenuItemCheckable):not(:checked):not(:indeterminate) check{min-width:0;min-height:0;-gtk-icon-size:0;margin:0;padding:0;border-width:0;background:none;box-shadow:none;opacity:0;}\n"
         + ".MenuBarItem:not(.MenuItemCheckable) check{min-width:0;min-height:0;-gtk-icon-size:0;margin:0;padding:0;border-width:0;background:none;box-shadow:none;opacity:0;}\n";
 
+    /// <summary>
+    /// A valid GApplication id from the entry assembly name: dot-separated elements of letters, digits, '_' and '-', none
+    /// empty or starting with a digit, at least two elements. Without an entry assembly it is the name of this library.
+    /// </summary>
+    internal static string DefaultApplicationId() => SanitizeApplicationId(Assembly.GetEntryAssembly()?.GetName().Name);
+
+    /// <summary>A valid GApplication id derived from <paramref name="name"/> (see <see cref="DefaultApplicationId"/>).</summary>
+    internal static string SanitizeApplicationId(string? name)
+    {
+        const string fallback = "Gtk.Windows.Forms";
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return fallback;
+        }
+
+        var elements = new List<string>();
+        foreach (var part in name!.Split('.'))
+        {
+            var sb = new StringBuilder();
+            foreach (var c in part)
+            {
+                sb.Append(c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_' or '-' ? c : '_');
+            }
+
+            if (sb.Length == 0)
+            {
+                continue;
+            }
+
+            if (char.IsDigit(sb[0]))
+            {
+                sb.Insert(0, '_');
+            }
+
+            elements.Add(sb.ToString());
+        }
+
+        if (elements.Count == 0)
+        {
+            return fallback;
+        }
+
+        if (elements.Count == 1)
+        {
+            elements.Insert(0, "Gtk.Windows.Forms.App");
+        }
+
+        var id = string.Join(".", elements);
+        if (id.Length <= 255)
+        {
+            return id;
+        }
+
+        // A GApplication id has at most 255 characters and needs two elements: shorten every element, then drop
+        // trailing ones (never below two) rather than cut the string, which could leave one element and no dot.
+        for (var i = 0; i < elements.Count; i++)
+        {
+            if (elements[i].Length > 120)
+            {
+                elements[i] = elements[i].Substring(0, 120);
+            }
+        }
+
+        while (elements.Count > 2 && string.Join(".", elements).Length > 255)
+        {
+            elements.RemoveAt(elements.Count - 1);
+        }
+
+        return string.Join(".", elements);
+    }
+
+    private static bool _uniqueApplication;
+
+    /// <summary>
+    /// Gets or sets whether the application claims its GApplication id on the session bus, so that a second instance
+    /// registers as a remote of the first. The default, <see langword="false" />, creates the application
+    /// <c>NonUnique</c>, which lets any number of instances run side by side as WinForms does. Set it before the first
+    /// <see cref="Init" /> (the <c>GTK_WINFORMS_APPLICATION_UNIQUE=1</c> environment variable has the same effect).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The application has already been created.</exception>
+    public static bool UniqueApplication
+    {
+        get => _uniqueApplication;
+        set
+        {
+            if (App != null && value != _uniqueApplication)
+            {
+                throw new InvalidOperationException("UniqueApplication must be set before Application.Init creates the application.");
+            }
+
+            _uniqueApplication = value;
+        }
+    }
+
+    internal static GLib.ApplicationFlags ResolveApplicationFlags(bool unique, string? uniqueVariable) =>
+        unique || uniqueVariable == "1" ? GLib.ApplicationFlags.None : GLib.ApplicationFlags.NonUnique;
+
     public static Gtk.Application Init()
     {
         if (App == null)
@@ -729,8 +826,15 @@ tooltip label {padding: 0px 10px; color: #555555;}
                 Directory.CreateDirectory(themepath);
             }
 
-            Gtk.Application.Init();
-            App = new Gtk.Application(Assembly.GetExecutingAssembly().GetName().Name, GLib.ApplicationFlags.None);
+            // On Windows a non-STA thread cannot host gtk_init (OleInitialize); this marshals it to a pumping STA thread.
+            System.Drawing.GtkRuntime.EnsureInitialized();
+            // The id is derived from the entry assembly, so applications built on this library do not share one. A WinForms
+            // application may run several instances, so the application is NonUnique: it never claims the id on the session
+            // bus and a second instance does not wait for (or activate) the first. GTK_WINFORMS_APPLICATION_ID overrides the
+            // id and GTK_WINFORMS_APPLICATION_UNIQUE=1 turns uniqueness back on.
+            var flags = ResolveApplicationFlags(UniqueApplication, Environment.GetEnvironmentVariable("GTK_WINFORMS_APPLICATION_UNIQUE"));
+            App = new Gtk.Application(Environment.GetEnvironmentVariable("GTK_WINFORMS_APPLICATION_ID") is { Length: > 0 } applicationId
+                ? applicationId : DefaultApplicationId(), flags);
             App.Register(GLib.Cancellable.Current);
             App.Shutdown += App_Shutdown;
             var quitAction = new GLib.SimpleAction("quit", null);

@@ -38,6 +38,18 @@ public partial class TabControl : ContainerControl
     /// </summary>
     public virtual event EventHandler? SelectedIndexChanged;
 
+    /// <summary>Occurs before the selected tab is deselected; the change can be cancelled.</summary>
+    public event TabControlCancelEventHandler? Deselecting;
+
+    /// <summary>Occurs after a tab has been deselected.</summary>
+    public event TabControlEventHandler? Deselected;
+
+    /// <summary>Occurs before a tab is selected; the change can be cancelled.</summary>
+    public event TabControlCancelEventHandler? Selecting;
+
+    /// <summary>Occurs after a tab has been selected.</summary>
+    public event TabControlEventHandler? Selected;
+
     /// <summary>
     /// Initializes a new instance of the
     /// <see cref="T:System.Windows.Forms.TabControl" /> class.
@@ -180,7 +192,14 @@ public partial class TabControl : ContainerControl
     public TabPage SelectedTab
     {
         get { return _controls[self.CurrentPage]; }
-        set { }
+        set
+        {
+            var index = value == null ? -1 : _controls.IndexOf(value);
+            if (index >= 0)
+            {
+                self.CurrentPage = index;
+            }
+        }
     }
 
     /// <summary>
@@ -273,7 +292,7 @@ public partial class TabControl : ContainerControl
     /// <summary>
     /// Raises the DrawItem event.
     /// </summary>
-    protected internal virtual void OnDrawItem(System.Windows.Forms.DrawItemEventArgs e)
+    protected virtual void OnDrawItem(System.Windows.Forms.DrawItemEventArgs e)
     {
         DrawItem?.Invoke(this, e);
     }
@@ -289,10 +308,102 @@ public partial class TabControl : ContainerControl
         SelectedIndexChanged?.Invoke(this, e);
     }
 
+    /// <summary>Raises the <see cref="Deselecting" /> event.</summary>
+    protected virtual void OnDeselecting(TabControlCancelEventArgs e) => Deselecting?.Invoke(this, e);
+
+    /// <summary>Raises the <see cref="Deselected" /> event.</summary>
+    protected virtual void OnDeselected(TabControlEventArgs e) => Deselected?.Invoke(this, e);
+
+    /// <summary>Raises the <see cref="Selecting" /> event.</summary>
+    protected virtual void OnSelecting(TabControlCancelEventArgs e) => Selecting?.Invoke(this, e);
+
+    /// <summary>Raises the <see cref="Selected" /> event.</summary>
+    protected virtual void OnSelected(TabControlEventArgs e) => Selected?.Invoke(this, e);
+
+    // The last selected page is tracked by instance: its index goes stale when a page before it is removed
+    // or the user reorders the tabs, neither of which emits switch-page.
+    private TabPage? _lastSelectedPage;
+
+    private bool _revertingSelection;
+
+    private TabPage? PageAt(int index) => index >= 0 && index < _controls.Count ? _controls[index] : null;
+
+    // GTK has already switched when this runs (the handler is connected after the class handler of the
+    // run-last "switch-page" signal), so a cancelled change is undone by switching back. The event order is the one WinForms uses (verified against it):
+    // Deselecting, Deselected, Selecting, Selected, SelectedIndexChanged; a cancelled Deselecting stops
+    // there, a cancelled Selecting leaves the old page selected after Deselected has been raised.
     private void Self_SwitchPage(object o, SwitchPageArgs args)
     {
-        if (SelectedIndexChanged != null && self.IsMapped)
+        var newIndex = (int)args.PageNum;
+        var newPage = PageAt(newIndex);
+        var oldPage = _lastSelectedPage != null && _controls.Contains(_lastSelectedPage) ? _lastSelectedPage : null;
+        var oldIndex = oldPage != null ? _controls.IndexOf(oldPage) : -1;
+        if (_revertingSelection || !self.IsMapped || (oldPage != null && oldPage == newPage))
+        {
+            _lastSelectedPage = newPage;
+            if (!_revertingSelection && self.IsMapped && SelectedIndexChanged != null)
+            {
+                OnSelectedIndexChanged(new EventArgs());
+            }
+
+            return;
+        }
+
+        if (oldPage != null)
+        {
+            var deselecting = new TabControlCancelEventArgs(oldPage, oldIndex, false, TabControlAction.Deselecting);
+            OnDeselecting(deselecting);
+            if (deselecting.Cancel)
+            {
+                RevertSelection(oldPage);
+
+                return;
+            }
+
+            OnDeselected(new TabControlEventArgs(oldPage, oldIndex, TabControlAction.Deselected));
+        }
+
+        if (newPage != null)
+        {
+            var selecting = new TabControlCancelEventArgs(newPage, newIndex, false, TabControlAction.Selecting);
+            OnSelecting(selecting);
+            if (selecting.Cancel)
+            {
+                RevertSelection(oldPage);
+
+                return;
+            }
+        }
+
+        _lastSelectedPage = newPage;
+        if (newPage != null)
+        {
+            OnSelected(new TabControlEventArgs(newPage, newIndex, TabControlAction.Selected));
+        }
+
+        if (SelectedIndexChanged != null)
+        {
             OnSelectedIndexChanged(new EventArgs());
+        }
+    }
+
+    private void RevertSelection(TabPage? page)
+    {
+        _revertingSelection = true;
+        try
+        {
+            var index = page != null ? _controls.IndexOf(page) : -1;
+            if (index >= 0)
+            {
+                self.CurrentPage = index;
+            }
+        }
+        finally
+        {
+            _revertingSelection = false;
+        }
+
+        _lastSelectedPage = page;
     }
 
     /// <summary>

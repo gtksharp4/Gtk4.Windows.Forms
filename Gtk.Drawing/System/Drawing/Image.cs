@@ -30,6 +30,15 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
 
     private byte[]? _PixbufData;
 
+    // True while the encoded bytes are to be produced with the Pixbuf-setter rules (the format follows
+    // RawFormat); cleared once the pixels were edited in place (InvalidatePixbufDataCache).
+    private bool _encodeLikeSetter;
+
+    // Premultiplied BGRA copy of the pixels for Graphics.DrawImage*; rebuilt on demand after any change.
+    private readonly object _surfaceLock = new object();
+    private SurfaceLease? _surface;
+    private Pixbuf? _surfacePixbuf;
+
     private readonly byte[]? _rawData;
 
     private ImageFormat? _rawFormat;
@@ -37,11 +46,6 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     private object? _userData;
 
     private int _width;
-
-    static Image()
-    {
-        Application.Init();
-    }
 
     internal Image(byte[]? pixbuf)
     {
@@ -109,7 +113,7 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
             {
                 try
                 {
-                    Pixbuf = new Gdk.Pixbuf(value);
+                    Pixbuf = global::System.IO.File.Exists(value) ? PixbufDecoder.TryLoad(global::System.IO.File.ReadAllBytes(value)) : null;
                 }
                 catch (GLib.GException ex)
                 {
@@ -165,14 +169,26 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     public float HorizontalResolution => _horizontalResolution;
 
     /// <summary>
-    /// Gets the palette for indexed images, if applicable.
+    /// Gets or sets the palette for indexed images, if applicable. On an indexed <see cref="Bitmap"/> the existing
+    /// pixels are re-coloured through the new palette, as in GDI+.
     /// </summary>
     [Browsable(false)]
     public ColorPalette? Palette
     {
-        get;
+        get => _palette;
+        set
+        {
+            var old = _palette;
+            _palette = value;
+            OnPaletteChanged(old);
+        }
+    }
 
-        internal set;
+    private ColorPalette? _palette;
+
+    /// <summary>Called after <see cref="Palette"/> was replaced; indexed bitmaps recolour their pixels.</summary>
+    internal virtual void OnPaletteChanged(ColorPalette? oldPalette)
+    {
     }
 
     /// <summary>
@@ -193,21 +209,12 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
         {
             if (_Pixbuf == null && _PixbufData != null)
             {
-                try
+                // BMP/ICO data is decoded managed (the Gtk4 runtime may lack those loaders).
+                _Pixbuf = PixbufDecoder.TryLoad(_PixbufData);
+                if (_Pixbuf == null)
                 {
-                    _Pixbuf = new Gdk.Pixbuf(_PixbufData);
-                }
-                catch (GLib.GException ex)
-                {
-                    // The Gtk4 runtime may lack the ICO loader; fall back to the managed .ico/.cur decoder so
-                    // icon-format images still display (e.g. menu-item icons).
-                    System.Diagnostics.GtkLogger.Debug("Failed to create Pixbuf from PixbufData; trying the managed ICO/BMP decoders.", ex);
-                    _Pixbuf = IcoImageDecoder.TryDecode(_PixbufData) ?? BmpImageCodec.TryDecode(_PixbufData);
-                    if (_Pixbuf == null)
-                    {
-                        // Neither loader could read it; clear the data to avoid repeated failures.
-                        _PixbufData = null;
-                    }
+                    // No loader could read it; clear the data to avoid repeated failures.
+                    _PixbufData = null;
                 }
             }
 
@@ -215,36 +222,16 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
         }
         set
         {
+            // The pixbuf is the source of truth; the encoded bytes are produced on demand by the
+            // PixbufData getter (Save, serialization), not on every assignment.
             _Pixbuf = value;
+            _PixbufData = null;
+            _encodeLikeSetter = value != null;
+            ReleaseSurface();
             if (value != null)
             {
-                try
-                {
-                    Width = value.Width;
-                    Height = value.Height;
-                    // Only formats gdk-pixbuf can write back can serve as the buffer encoding;
-                    // anything else (including an image with no known format) buffers as lossless
-                    // PNG. This setter used to re-encode such images as JPEG - losing pixel data -
-                    // and overwrite RawFormat with the buffer encoding, so a BMP loaded from a
-                    // stream reported Jpeg.
-                    var type = _rawFormat?.GetMimeType().Substring(1);
-                    if (type != "png" && type != "jpeg" && type != "tiff" && type != "ico" && type != "bmp")
-                    {
-                        type = "png";
-                    }
-
-                    _PixbufData = value.SaveToBuffer(type);
-                }
-                catch (GLib.GException ex)
-                {
-                    System.Diagnostics.GtkLogger.Debug("Pixbuf.SaveToBuffer failed in Image.Pixbuf setter", ex);
-                    // keep Pixbuf but clear PixbufData to avoid using invalid buffer
-                    _PixbufData = null;
-                }
-            }
-            else
-            {
-                _PixbufData = null;
+                Width = value.Width;
+                Height = value.Height;
             }
         }
     }
@@ -261,15 +248,44 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
             {
                 try
                 {
-                    var type = RawFormat.GetMimeType().Substring(1);
-                    if ("png,jpeg,gif,icon,tiff,webp".Contains(type) == false)
-                        type = "png";
-                    _PixbufData = _Pixbuf.SaveToBuffer(type);
+                    string? type;
+                    if (_encodeLikeSetter)
+                    {
+                        // Only formats gdk-pixbuf can write back can serve as the buffer encoding;
+                        // anything else (including an image with no known format) buffers as lossless
+                        // PNG, and RawFormat is left alone.
+                        type = _rawFormat?.GetMimeType().Substring(1);
+                        if (type != "png" && type != "jpeg" && type != "tiff" && type != "ico" && type != "bmp")
+                        {
+                            type = "png";
+                        }
+                    }
+                    else
+                    {
+                        type = RawFormat.GetMimeType().Substring(1);
+                        if ("png,jpeg,gif,icon,tiff,webp".Contains(type) == false)
+                            type = "png";
+                    }
+
+                    _PixbufData = ImageEncoder.Encode(_Pixbuf, type, null);
                 }
                 catch (GLib.GException ex)
                 {
-                    System.Diagnostics.GtkLogger.Debug("Pixbuf.SaveToBuffer failed in Image.PixbufData getter", ex);
-                    _PixbufData = null;
+                    System.Diagnostics.GtkLogger.Debug("Image encode failed in Image.PixbufData getter; retrying as PNG", ex);
+                    try
+                    {
+                        // The runtime may lack the saver for the preferred type (e.g. BMP): PNG always works.
+                        _PixbufData = _Pixbuf.SaveToBuffer("png");
+                    }
+                    catch (GLib.GException ex2)
+                    {
+                        System.Diagnostics.GtkLogger.Debug("PNG encode failed in Image.PixbufData getter", ex2);
+                        _PixbufData = null;
+                    }
+                }
+                finally
+                {
+                    _encodeLikeSetter = false;
                 }
             }
 
@@ -284,6 +300,8 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
                 {
                     RawFormat = DetectByFileHeader(value);
                     Pixbuf = new Gdk.Pixbuf(value);
+                    // Keep the original encoded bytes: the Pixbuf setter dropped them.
+                    _PixbufData = value;
                 }
                 catch (GLib.GException ex)
                 {
@@ -292,6 +310,7 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
                     // it here previously lost a valid BMP/ICO whose dimensions then read back as 0.
                     System.Diagnostics.GtkLogger.Debug("Failed to create Pixbuf from PixbufData; trying the managed ICO/BMP decoders.", ex);
                     var decoded = IcoImageDecoder.TryDecode(value) ?? BmpImageCodec.TryDecode(value);
+                    ReleaseSurface();
                     if (decoded != null)
                     {
                         _Pixbuf = decoded;
@@ -307,6 +326,7 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
             }
             else
             {
+                ReleaseSurface();
                 _Pixbuf = null;
             }
         }
@@ -321,6 +341,72 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     protected void InvalidatePixbufDataCache()
     {
         _PixbufData = null;
+        _encodeLikeSetter = false;
+        ReleaseSurface();
+    }
+
+    private void ReleaseSurface()
+    {
+        lock (_surfaceLock)
+        {
+            _surface?.Dispose();
+            _surface = null;
+            _surfacePixbuf = null;
+        }
+    }
+
+    /// <summary>
+    /// Returns a lease on a Cairo surface holding the current pixels (premultiplied BGRA, memory owned by
+    /// Cairo), built once and reused until the pixels change; null when the image has no pixels. The caller
+    /// owns one reference and must dispose the lease after painting; an edit during the paint only drops the
+    /// image's own reference, so the surface stays valid for the caller.
+    /// </summary>
+    internal SurfaceLease? GetCairoSurface()
+    {
+        var pixbuf = Pixbuf;
+        if (pixbuf == null)
+        {
+            return null;
+        }
+
+        lock (_surfaceLock)
+        {
+            if (_surface == null || !ReferenceEquals(_surfacePixbuf, pixbuf))
+            {
+                _surface?.Dispose();
+                _surface = new SurfaceLease(CairoSurfacePixbuf.ToSurface(pixbuf));
+                _surfacePixbuf = pixbuf;
+            }
+
+            return _surface.AddRef();
+        }
+    }
+
+    /// <summary>A reference-counted Cairo surface; the surface is disposed when the last holder disposes.</summary>
+    internal sealed class SurfaceLease : IDisposable
+    {
+        private int _refs = 1;
+
+        internal SurfaceLease(Cairo.ImageSurface surface)
+        {
+            Surface = surface;
+        }
+
+        public Cairo.ImageSurface Surface { get; }
+
+        internal SurfaceLease AddRef()
+        {
+            Interlocked.Increment(ref _refs);
+            return this;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Decrement(ref _refs) == 0)
+            {
+                Surface.Dispose();
+            }
+        }
     }
 
     /// <summary>
@@ -682,93 +768,32 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     /// </summary>
     public void Save(string filename, ImageCodecInfo encoder, EncoderParameters? encoderParams)
     {
-        var type = encoder.MimeType?.Trim('.').ToLower();
         if (Pixbuf == null)
         {
             return;
         }
 
-        // The Gtk4 runtime often has no gdk-pixbuf BMP saver, so write BMP ourselves; other formats go
-        // through GdkPixbuf as before.
-        if (type == "bmp")
-        {
-            System.IO.File.WriteAllBytes(filename, BmpImageCodec.Encode(Pixbuf));
-            return;
-        }
-
         // Encode to a buffer and write the file ourselves instead of Gdk.Pixbuf.Save(filename): that native
         // file saver segfaults for PNG on the macOS (Quartz/arm64) runtime, taking the whole process down with
-        // no managed exception. SaveToBuffer is the same encoder the stream overload uses and does not crash;
-        // routing the file overload through it also makes file and stream saves identical. JPEG cannot carry
-        // alpha (and the glycin saver rejects RGBA), so encode an RGB copy - matching GDI+.
-        var encodeType = type is "png" or "jpeg" or "tiff" or "ico" ? type! : "png";
-        var toEncode = encodeType == "jpeg" ? WithoutAlpha(Pixbuf) : Pixbuf;
+        // no managed exception. Routing the file overload through the same encoder as the stream overloads also
+        // makes file and stream saves identical. An unrecognised codec falls back to PNG.
+        var type = ImageCodecInfo.ResolveEncoding(encoder) ?? "png";
         try
         {
-            System.IO.File.WriteAllBytes(filename, toEncode.SaveToBuffer(encodeType));
+            System.IO.File.WriteAllBytes(filename, ImageEncoder.Encode(Pixbuf, type, encoderParams));
         }
         catch (GLib.GException ex)
         {
-            System.Diagnostics.GtkLogger.Debug($"Pixbuf.SaveToBuffer('{encodeType}') failed in Image.Save(filename)", ex);
+            System.Diagnostics.GtkLogger.Debug($"Pixbuf.SaveToBuffer('{type}') failed in Image.Save(filename)", ex);
             if (PixbufData != null)
             {
                 System.IO.File.WriteAllBytes(filename, PixbufData);
             }
         }
-        finally
-        {
-            if (!ReferenceEquals(toEncode, Pixbuf))
-            {
-                toEncode.Dispose();
-            }
-        }
     }
 
     /// <summary>
-    /// Returns <paramref name="pixbuf"/> unchanged when it has no alpha channel, otherwise a new RGB copy with
-    /// the alpha channel dropped.
-    /// </summary>
-    /// <remarks>
-    /// JPEG has no alpha. The classic gdk-pixbuf JPEG saver silently ignored it, but the glycin-based saver
-    /// (gdk-pixbuf on Ubuntu 26.04+) rejects RGBA input with "The encoder or decoder for Jpeg does not support
-    /// the color type Rgba8". Dropping alpha - rather than compositing onto a background - matches GDI+, which
-    /// also just writes the RGB channels of a 32bpp ARGB bitmap when encoding JPEG.
-    /// </remarks>
-    private static Gdk.Pixbuf WithoutAlpha(Gdk.Pixbuf pixbuf)
-    {
-        if (!pixbuf.HasAlpha)
-        {
-            return pixbuf;
-        }
-
-        var width = pixbuf.Width;
-        var height = pixbuf.Height;
-        var channels = pixbuf.NChannels;
-        var srcStride = pixbuf.Rowstride;
-        var rgb = new Gdk.Pixbuf(Gdk.Colorspace.Rgb, false, 8, width, height);
-        var dstStride = rgb.Rowstride;
-
-        // gdk-pixbuf does not pad the last row to the full rowstride, so copy row by row.
-        var srcRow = new byte[width * channels];
-        var dstRow = new byte[width * 3];
-        for (var y = 0; y < height; y++)
-        {
-            System.Runtime.InteropServices.Marshal.Copy(pixbuf.Pixels + y * srcStride, srcRow, 0, srcRow.Length);
-            for (int x = 0, s = 0, d = 0; x < width; x++, s += channels, d += 3)
-            {
-                dstRow[d] = srcRow[s];
-                dstRow[d + 1] = srcRow[s + 1];
-                dstRow[d + 2] = srcRow[s + 2];
-            }
-
-            System.Runtime.InteropServices.Marshal.Copy(dstRow, 0, rgb.Pixels + y * dstStride, dstRow.Length);
-        }
-
-        return rgb;
-    }
-
-    /// <summary>
-    /// Saves the image to the specified filename. The image format is inferred from the extension.
+    /// Saves the image to the specified stream in the given image format.
     /// </summary>
     public void Save(Stream stream, ImageFormat format)
     {
@@ -779,62 +804,57 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
             return;
         }
 
+        SaveEncoded(stream, ImageCodecInfo.ResolveEncoding(format?.FindEncoder()) ?? "png", null);
+    }
+
+    /// <summary>
+    /// Saves the image to the specified stream using the given encoder and encoder parameters (for example
+    /// <see cref="Encoder.Quality"/> for JPEG). Without a recognisable encoder the cached image data is written.
+    /// </summary>
+    public void Save(Stream stream, ImageCodecInfo? encoder, EncoderParameters? encoderParams)
+    {
+        if (stream == null)
+        {
+            return;
+        }
+
+        var type = ImageCodecInfo.ResolveEncoding(encoder);
+        if (type == null || Pixbuf == null)
+        {
+            WriteCachedData(stream);
+            return;
+        }
+
+        SaveEncoded(stream, type, encoderParams);
+    }
+
+    private void SaveEncoded(Stream stream, string type, EncoderParameters? encoderParams)
+    {
         var pixbuf = this.Pixbuf;
         if (pixbuf == null)
         {
-            Save(stream, null, null);
+            WriteCachedData(stream);
             return;
         }
 
-        var type = (format?.GetMimeType() ?? ".png").TrimStart('.');
-
-        // BMP has no gdk-pixbuf saver on the Gtk4 runtime, so SaveToBuffer("bmp") throws and the format is
-        // lost (the image would be re-encoded as PNG, and a round-trip would then report RawFormat Png). Use
-        // the managed BMP encoder instead - the same one the file overload uses - so Save(stream, Bmp)
-        // actually writes a BMP.
-        if (type == "bmp")
-        {
-            var bmpBytes = BmpImageCodec.Encode(pixbuf);
-            stream.Write(bmpBytes, 0, bmpBytes.Length);
-            return;
-        }
-
-        // gdk-pixbuf can only encode this set; anything else falls back to png.
-        if (type != "png" && type != "jpeg" && type != "tiff" && type != "ico")
-        {
-            type = "png";
-        }
-
-        // JPEG cannot carry alpha (and glycin's saver rejects RGBA outright), so encode an RGB copy.
-        var toEncode = type == "jpeg" ? WithoutAlpha(pixbuf) : pixbuf;
         try
         {
-            var bytes = toEncode.SaveToBuffer(type);
+            var bytes = ImageEncoder.Encode(pixbuf, type, encoderParams);
             stream.Write(bytes, 0, bytes.Length);
         }
         catch (GLib.GException ex)
         {
             System.Diagnostics.GtkLogger.Debug($"Pixbuf.SaveToBuffer('{type}') failed in Image.Save", ex);
-            Save(stream, null, null);
-        }
-        finally
-        {
-            if (!ReferenceEquals(toEncode, pixbuf))
-            {
-                toEncode.Dispose();
-            }
+            WriteCachedData(stream);
         }
     }
 
-    /// <summary>
-    /// Saves the image to the specified filename. The image format is inferred from the extension.
-    /// </summary>
-    public void Save(Stream stream, ImageCodecInfo? encoder, EncoderParameters? encoderParams)
+    private void WriteCachedData(Stream stream)
     {
-        if (PixbufData != null)
+        var data = PixbufData;
+        if (data != null)
         {
-            foreach (var b in PixbufData)
-                stream.WriteByte(b);
+            stream.Write(data, 0, data.Length);
         }
     }
 
@@ -884,7 +904,10 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     internal void SetNativeImage(IntPtr handle)
     {
         if (GLib.Object.TryGetObject(handle) is Gdk.Pixbuf pixbuf)
+        {
+            ReleaseSurface();
             _Pixbuf = pixbuf;
+        }
     }
 
     internal static void ValidateImage(IntPtr image)
@@ -906,6 +929,7 @@ public abstract class Image : MarshalByRefObject, IDisposable, ICloneable, ISeri
     /// </param>
     protected virtual void Dispose(bool disposing)
     {
+        ReleaseSurface();
         _Pixbuf?.Dispose();
         if (_PixbufData != null)
             _PixbufData = null;

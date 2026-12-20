@@ -163,7 +163,7 @@ public class ToolStripTests
         bool raised = false;
         toolStrip.Click += (_, __) => raised = true;
 
-        toolStrip.OnClick(EventArgs.Empty);
+        toolStrip.RaiseOnClick(EventArgs.Empty);
 
         Assert.True(raised);
     }

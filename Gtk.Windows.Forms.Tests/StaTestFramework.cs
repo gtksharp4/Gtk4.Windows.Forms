@@ -75,6 +75,9 @@ public sealed class StaExecutor : XunitTestFrameworkExecutor
                 // (run inside Pump), not called directly here: Application.Init blocks on GApplication
                 // registration, which only completes once the pump is draining. Idempotent, so classes that
                 // also call it are unaffected.
+                // GTK_TESTS_SKIP_PREINIT=1 is set by the process-isolated probes that must see the first
+                // initialization themselves (ApplicationInitThreadFunctionalTests).
+                if (Environment.GetEnvironmentVariable("GTK_TESTS_SKIP_PREINIT") != "1")
                 context.Post(
                     _ =>
                     {

@@ -9,13 +9,13 @@ namespace System.Drawing.Imaging;
 public sealed class EncoderParameter : IDisposable
 {
 
-    private readonly int _numberOfValues;
+    private int _numberOfValues;
 
     private Guid _parameterGuid;
 
     private IntPtr _parameterValue;
 
-    private readonly EncoderParameterValueType _parameterValueType;
+    private EncoderParameterValueType _parameterValueType;
 
     /// <summary>
     /// Initializes a new instance of the
@@ -35,7 +35,7 @@ public sealed class EncoderParameter : IDisposable
     /// </param>
     public EncoderParameter(Encoder encoder, byte value)
     {
-
+        SetScalar(encoder, EncoderParameterValueType.ValueTypeByte, 1, value);
     }
 
     /// <summary>
@@ -65,7 +65,7 @@ public sealed class EncoderParameter : IDisposable
     /// </param>
     public EncoderParameter(Encoder encoder, byte value, bool undefined)
     {
-
+        SetScalar(encoder, undefined ? EncoderParameterValueType.ValueTypeUndefined : EncoderParameterValueType.ValueTypeByte, 1, value);
     }
 
     /// <summary>
@@ -86,7 +86,7 @@ public sealed class EncoderParameter : IDisposable
     /// </param>
     public EncoderParameter(Encoder encoder, short value)
     {
-
+        SetScalar(encoder, EncoderParameterValueType.ValueTypeShort, 2, value);
     }
 
     /// <summary>
@@ -108,7 +108,7 @@ public sealed class EncoderParameter : IDisposable
     /// </param>
     public EncoderParameter(Encoder encoder, long value)
     {
-
+        SetScalar(encoder, EncoderParameterValueType.ValueTypeLong, 4, value);
     }
 
     /// <summary>
@@ -321,7 +321,16 @@ public sealed class EncoderParameter : IDisposable
     /// </param>
     public EncoderParameter(Encoder encoder, long[] value)
     {
+        _parameterGuid = encoder.Guid;
+        _parameterValueType = EncoderParameterValueType.ValueTypeLong;
+        _numberOfValues = value.Length;
+        _parameterValue = Marshal.AllocHGlobal(checked(_numberOfValues * 4));
+        for (var i = 0; i < value.Length; i++)
+        {
+            Marshal.WriteInt32(_parameterValue, i * 4, (int)value[i]);
+        }
 
+        GC.KeepAlive(this);
     }
 
     /// <summary>
@@ -550,5 +559,55 @@ public sealed class EncoderParameter : IDisposable
             Marshal.FreeHGlobal(_parameterValue);
         }
         _parameterValue = IntPtr.Zero;
+    }
+
+    /// <summary>Stores a single integer value of <paramref name="size"/> bytes (GDI+ longs are 32 bit).</summary>
+    private void SetScalar(Encoder encoder, EncoderParameterValueType type, int size, long value)
+    {
+        _parameterGuid = encoder.Guid;
+        _parameterValue = Marshal.AllocHGlobal(size);
+        switch (size)
+        {
+            case 1:
+                Marshal.WriteByte(_parameterValue, (byte)value);
+                break;
+            case 2:
+                Marshal.WriteInt16(_parameterValue, (short)value);
+                break;
+            default:
+                Marshal.WriteInt32(_parameterValue, (int)value);
+                break;
+        }
+
+        SetTypeAndCount(type, 1);
+        GC.KeepAlive(this);
+    }
+
+    private void SetTypeAndCount(EncoderParameterValueType type, int count)
+    {
+        _parameterValueType = type;
+        _numberOfValues = count;
+    }
+
+    /// <summary>Returns the first value of an integer-typed parameter, or null for other types.</summary>
+    internal long? FirstIntegerValue()
+    {
+        if (_parameterValue == IntPtr.Zero || _numberOfValues < 1)
+        {
+            return null;
+        }
+
+        switch (_parameterValueType)
+        {
+            case EncoderParameterValueType.ValueTypeByte:
+            case EncoderParameterValueType.ValueTypeUndefined:
+                return Marshal.ReadByte(_parameterValue);
+            case EncoderParameterValueType.ValueTypeShort:
+                return Marshal.ReadInt16(_parameterValue);
+            case EncoderParameterValueType.ValueTypeLong:
+                return Marshal.ReadInt32(_parameterValue);
+            default:
+                return null;
+        }
     }
 }

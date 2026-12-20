@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Drawing;
 using System.Text;
 using System.Windows.Forms.Layout;
@@ -1671,11 +1671,20 @@ public partial class ToolStripItem : Component, IDropTarget, ISupportOleDropSour
         {
             var button = GestureButtonToWinForms(gesture.CurrentButton);
             var mouseArgs3 = new MouseEventArgs(button, 1, (int)args.X, (int)args.Y, 0);
-            OnMouseClick(mouseArgs3);
-            OnClick(new EventArgs());
-            OnDropDownItemClicked(new ToolStripItemClickedEventArgs(this));
+            // A StripToolButton raises the click from its native Clicked signal (Widget_Clicked).
+            if (GetWidget() is not StripToolButton)
+            {
+                RaiseItemClick(mouseArgs3);
+            }
             OnMouseUp(mouseArgs3);
         }
+    }
+
+    private void RaiseItemClick(MouseEventArgs mouseArgs)
+    {
+        OnMouseClick(mouseArgs);
+        OnClick(EventArgs.Empty);
+        OnDropDownItemClicked(new ToolStripItemClickedEventArgs(this));
     }
 
     private void _widget_Realized(object? sender, EventArgs e)
@@ -1689,7 +1698,9 @@ public partial class ToolStripItem : Component, IDropTarget, ISupportOleDropSour
 
     private void Widget_Clicked(object? sender, EventArgs e)
     {
-        OnButtonClick(new EventArgs());
+        // Gtk4: the Gtk.Button's own gesture claims the pointer sequence and cancels the item's
+        // GestureClick, so a toolbar button is clicked only through this signal (pointer or Space/Enter).
+        RaiseItemClick(new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0));
     }
 
     private void Widget3_Activated(object? sender, EventArgs e)

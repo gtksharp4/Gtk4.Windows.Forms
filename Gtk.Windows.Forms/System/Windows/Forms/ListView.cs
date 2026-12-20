@@ -74,6 +74,18 @@ public class ListView : ContainerControl
     public virtual event ColumnReorderedEventHandler? ColumnReordered;
 
     /// <summary>
+    /// Occurs when an item needs to be drawn and <see cref="OwnerDraw" /> is <see langword="true" />.
+    /// </summary>
+    /// <remarks>
+    /// Deviation from WinForms: the graphics surface is the item's own cell, so
+    /// <see cref="DrawListViewItemEventArgs.Bounds" /> is <c>(0, 0, width, height)</c> in item-local
+    /// coordinates rather than in list view client coordinates. The cell is <see cref="TileSize" /> in
+    /// <see cref="View.Tile" />, the sum of the column widths wide in <see cref="View.Details" />, and the
+    /// image list size plus caption height otherwise.
+    /// </remarks>
+    public virtual event DrawListViewItemEventHandler? DrawItem;
+
+    /// <summary>
     /// Occurs when item activate.
     /// </summary>
     public virtual event EventHandler? ItemActivate;
@@ -439,8 +451,246 @@ public class ListView : ContainerControl
     /// </value>
     public ImageList? LargeImageList
     {
-        get;
-        set;
+        get => _largeImageList;
+        set
+        {
+            if (ReferenceEquals(_largeImageList, value))
+            {
+                return;
+            }
+
+            if (_largeImageList != null)
+            {
+                _largeImageList.ChangeHandle -= ImageList_Changed;
+            }
+
+            _largeImageList = value;
+            if (value != null)
+            {
+                value.ChangeHandle += ImageList_Changed;
+            }
+
+            ScheduleItemRebuild();
+        }
+    }
+
+    private ImageList? _largeImageList;
+
+    private ImageList? _smallImageList;
+
+    private Size _tileSize = Size.Empty;
+
+    private bool _rebuildQueued;
+
+    /// <summary>
+    /// Gets or sets the size of the tiles shown in <see cref="View.Tile" />.
+    /// </summary>
+    /// <value>
+    /// The tile size. <see cref="Size.Empty" /> until assigned (WinForms then derives it from the images);
+    /// both dimensions must be positive when assigned.
+    /// </value>
+    /// <exception cref="ArgumentOutOfRangeException">Width or height is not positive.</exception>
+    public Size TileSize
+    {
+        get => _tileSize;
+        set
+        {
+            if (value.Width <= 0 || value.Height <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value,
+                    "Value of '" + value + "' is not valid for 'TileSize'. 'TileSize' must be positive in both dimensions.");
+            }
+
+            if (_tileSize == value)
+            {
+                return;
+            }
+
+            _tileSize = value;
+            if (View == View.Tile)
+            {
+                ScheduleItemRebuild();
+            }
+        }
+    }
+
+    private void ImageList_Changed(object? sender, EventArgs e) => ScheduleItemRebuild();
+
+    // WinForms shows no image for an index or key the list does not (yet) have; GetBitmap throws instead.
+    private static System.Drawing.Image? SafeBitmap(ImageList? list, int index) =>
+        list != null && index >= 0 && index < list.Images.Count ? list.GetBitmap(index) : null;
+
+    private static System.Drawing.Image? SafeBitmap(ImageList? list, string? key) =>
+        list != null && !string.IsNullOrEmpty(key) && list.Images.ContainsKey(key) ? list.GetBitmap(key) : null;
+
+    /// <summary>
+    /// Re-creates the native cells of the existing items, once, on the next main loop iteration, so that a
+    /// replaced image list, a changed image or a new tile size shows on items that already exist.
+    /// </summary>
+    private void ScheduleItemRebuild()
+    {
+        if (_rebuildQueued || IsDisposed || !self.IsRealized || Items.Count == 0)
+        {
+            return;
+        }
+
+        _rebuildQueued = true;
+        GLib.Idle.Add(() =>
+        {
+            _rebuildQueued = false;
+            RebuildNativeItems();
+
+            return false;
+        });
+    }
+
+    internal void RebuildNativeItems()
+    {
+        if (IsDisposed || !self.IsRealized)
+        {
+            return;
+        }
+
+        var items = Items.ToArray();
+        var selected = items.Where(i => i.Selected).ToArray();
+        var wasUpdating = IsCacheUpdate;
+        IsCacheUpdate = true;
+        try
+        {
+            NativeItemsClear();
+            foreach (var item in items)
+            {
+                NativeAdd(item, -1);
+            }
+        }
+        finally
+        {
+            IsCacheUpdate = wasUpdating;
+        }
+
+        foreach (var item in selected)
+        {
+            NativeSelectItem(item, true);
+        }
+
+        if (!wasUpdating)
+        {
+            self.QueueDraw();
+        }
+    }
+
+    /// <summary>
+    /// Raises the <see cref="DrawItem" /> event.
+    /// </summary>
+    /// <param name="e">The event data.</param>
+    protected virtual void OnDrawItem(DrawListViewItemEventArgs e) => DrawItem?.Invoke(this, e);
+
+    /// <summary>
+    /// Replaces the standard content of an item cell with a drawing area that raises
+    /// <see cref="DrawItem" />.
+    /// </summary>
+    private void AttachOwnerDrawCell(ListViewItem item, BoxBase hBox)
+    {
+        Size size;
+        if (View == View.Tile && !_tileSize.IsEmpty)
+        {
+            size = _tileSize;
+        }
+        else if (View == View.Details)
+        {
+            var width = 0;
+            foreach (ColumnHeader col in Columns)
+            {
+                width += col.Width;
+            }
+
+            size = new Size(width > 0 ? width : Math.Max(1, Width - 10), FontSize + 10);
+        }
+        else
+        {
+            var images = View == View.LargeIcon ? LargeImageList : SmallImageList;
+            var image = images?.ImageSize ?? new Size(32, 32);
+            size = new Size(image.Width + 40, image.Height + FontSize + 20);
+        }
+
+        var area = new Gtk.DrawingArea
+        {
+            ContentWidth = size.Width,
+            ContentHeight = size.Height,
+            Halign = Gtk.Align.Start,
+            Valign = Gtk.Align.Start
+        };
+        area.DrawFunc = (drawingArea, cr, width, height) =>
+        {
+            var bounds = new System.Drawing.Rectangle(0, 0, width, height);
+            var states = ListViewItemStates.Default;
+            if (item.Selected)
+            {
+                states |= ListViewItemStates.Selected;
+            }
+
+            if (item.Checked)
+            {
+                states |= ListViewItemStates.Checked;
+            }
+
+            var graphics = new Graphics(drawingArea, cr, new Gdk.Rectangle(0, 0, width, height));
+            var args = new DrawListViewItemEventArgs(graphics, item, bounds, item.Index, states);
+            OnDrawItem(args);
+            if (args.DrawDefault)
+            {
+                args.DrawBackground();
+                args.DrawText();
+            }
+        };
+        item._ownerDrawArea = area;
+        hBox.Append(area);
+    }
+
+    /// <summary>
+    /// Queues a redraw of every owner-draw cell. GTK 4 <c>queue_draw</c> never reaches the children of a
+    /// widget, so the private drawing areas have to be invalidated explicitly.
+    /// </summary>
+    private void QueueOwnerDrawAreas()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        foreach (var item in Items)
+        {
+            item._ownerDrawArea?.QueueDraw();
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Invalidate(System.Drawing.Rectangle rc, bool invalidateChildren)
+    {
+        base.Invalidate(rc, invalidateChildren);
+        if (OwnerDraw)
+        {
+            QueueOwnerDrawAreas();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            if (_largeImageList != null)
+            {
+                _largeImageList.ChangeHandle -= ImageList_Changed;
+            }
+
+            if (_smallImageList != null)
+            {
+                _smallImageList.ChangeHandle -= ImageList_Changed;
+            }
+        }
+
+        base.Dispose(disposing);
     }
 
     /// <summary>
@@ -502,9 +752,20 @@ public class ListView : ContainerControl
     /// </value>
     public bool OwnerDraw
     {
-        get;
-        set;
+        get => _ownerDraw;
+        set
+        {
+            if (_ownerDraw == value)
+            {
+                return;
+            }
+
+            _ownerDraw = value;
+            ScheduleItemRebuild();
+        }
     }
+
+    private bool _ownerDraw;
 
     /// <summary>
     /// Gets or sets a value indicating whether this
@@ -609,8 +870,27 @@ public class ListView : ContainerControl
     /// </value>
     public ImageList? SmallImageList
     {
-        get;
-        set;
+        get => _smallImageList;
+        set
+        {
+            if (ReferenceEquals(_smallImageList, value))
+            {
+                return;
+            }
+
+            if (_smallImageList != null)
+            {
+                _smallImageList.ChangeHandle -= ImageList_Changed;
+            }
+
+            _smallImageList = value;
+            if (value != null)
+            {
+                value.ChangeHandle += ImageList_Changed;
+            }
+
+            ScheduleItemRebuild();
+        }
     }
 
     /// <summary>
@@ -1040,6 +1320,21 @@ public class ListView : ContainerControl
             else
                 flowBox.Insert(flowitem, position);
 
+            if (OwnerDraw)
+            {
+                flowitem.HeightRequest = -1;
+                AttachOwnerDrawCell(item, hBox);
+                if (IsCacheUpdate == false)
+                    self.Show();
+                return;
+            }
+
+            if (View == View.Tile && !_tileSize.IsEmpty)
+            {
+                flowitem.WidthRequest = _tileSize.Width;
+                flowitem.HeightRequest = _tileSize.Height;
+            }
+
             var fistcell = new Gtk.Overlay();
             fistcell.Halign = Gtk.Align.Fill;
             fistcell.Valign = Gtk.Align.Fill;
@@ -1093,7 +1388,7 @@ public class ListView : ContainerControl
                     // share the check button's single content slot.
                     if (!string.IsNullOrWhiteSpace(item.ImageKey))
                     {
-                        Drawing.Image? img = this.SmallImageList.GetBitmap(item.ImageKey);
+                        Drawing.Image? img = SafeBitmap(this.SmallImageList, item.ImageKey);
                         if (img != null)
                         {
                             captionLabel = checkboxself.SetImageAndLabel(new Gtk.Image(img.Pixbuf) { WidthRequest = width, HeightRequest = height, Halign = Align.Start }, item.Text, Gtk.PositionType.Left) ?? captionLabel;
@@ -1101,7 +1396,7 @@ public class ListView : ContainerControl
                     }
                     else if (item.ImageIndex > -1)
                     {
-                        Drawing.Image? img = this.SmallImageList.GetBitmap(item.ImageIndex);
+                        Drawing.Image? img = SafeBitmap(this.SmallImageList, item.ImageIndex);
                         if (img != null)
                         {
                             captionLabel = checkboxself.SetImageAndLabel(new Gtk.Image(img.Pixbuf) { WidthRequest = width, HeightRequest = height, Halign = Align.Start }, item.Text, Gtk.PositionType.Left) ?? captionLabel;
@@ -1163,7 +1458,7 @@ public class ListView : ContainerControl
                         // caption inside the check button's single content slot.
                         if (!string.IsNullOrWhiteSpace(item.ImageKey))
                         {
-                            Drawing.Image? img = this.LargeImageList.GetBitmap(item.ImageKey);
+                            Drawing.Image? img = SafeBitmap(this.LargeImageList, item.ImageKey);
                             if (img != null)
                             {
                                 captionLabel = checkboxself.SetImageAndLabel(new Gtk.Image(img.Pixbuf) { WidthRequest = width, HeightRequest = height, Halign = Align.Start }, item.Text, Gtk.PositionType.Top) ?? captionLabel;
@@ -1171,7 +1466,7 @@ public class ListView : ContainerControl
                         }
                         else if (item.ImageIndex > -1)
                         {
-                            Drawing.Image? img = this.LargeImageList.GetBitmap(item.ImageIndex);
+                            Drawing.Image? img = SafeBitmap(this.LargeImageList, item.ImageIndex);
                             if (img != null)
                             {
                                 captionLabel = checkboxself.SetImageAndLabel(new Gtk.Image(img.Pixbuf) { WidthRequest = width, HeightRequest = height, Halign = Align.Start }, item.Text, Gtk.PositionType.Top) ?? captionLabel;
@@ -1192,7 +1487,7 @@ public class ListView : ContainerControl
                         // share the check button's single content slot.
                         if (!string.IsNullOrWhiteSpace(item.ImageKey))
                         {
-                            var img = this.SmallImageList.GetBitmap(item.ImageKey);
+                            var img = SafeBitmap(this.SmallImageList, item.ImageKey);
                             if (img != null)
                             {
                                 captionLabel = checkboxself.SetImageAndLabel(new Gtk.Image(img.Pixbuf) { WidthRequest = width, HeightRequest = height, Halign = Align.Start }, item.Text, Gtk.PositionType.Left) ?? captionLabel;
@@ -1200,7 +1495,7 @@ public class ListView : ContainerControl
                         }
                         else if (item.ImageIndex > -1)
                         {
-                            var img = this.SmallImageList.GetBitmap(item.ImageIndex);
+                            var img = SafeBitmap(this.SmallImageList, item.ImageIndex);
                             if (img != null)
                             {
                                 captionLabel = checkboxself.SetImageAndLabel(new Gtk.Image(img.Pixbuf) { WidthRequest = width, HeightRequest = height, Halign = Align.Start }, item.Text, Gtk.PositionType.Left) ?? captionLabel;
@@ -1594,6 +1889,11 @@ public class ListView : ContainerControl
                 OnItemSelectionChanged(new ListViewItemSelectionChangedEventArgs(item, item.Index, item.Selected));
             }
         }
+        if (OwnerDraw)
+        {
+            QueueOwnerDrawAreas();
+        }
+
         OnSelectedIndexChanged(e);
     }
 
