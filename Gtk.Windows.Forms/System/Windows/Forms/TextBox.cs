@@ -54,7 +54,8 @@ public partial class TextBox : TextBoxBase
         self.StyleContext.AddClass("WinFormsSingleLineTextBox");
         self.MaxWidthChars = 1;
         self.WidthChars = 0;
-        self.Valign = Gtk.Align.Start;
+        // Fill the designed height, as the bare entry did before the Stack wrapper.
+        self.Valign = Gtk.Align.Fill;
         self.Halign = Gtk.Align.Fill;
         self.Hexpand = true;
         self.Changed += Self_Changed;
@@ -79,6 +80,19 @@ public partial class TextBox : TextBoxBase
     /// The GTK control.
     /// </value>
     public override object GtkControl => widget;
+
+    /// <summary>
+    /// Applies the control's style to both editors rather than to their Stack wrapper, whose
+    /// background would otherwise show beside the entry instead of inside it.
+    /// </summary>
+    /// <param name="widget">GTK widget to style (ignored; the editors are styled).</param>
+    protected override void SetStyle(Widget widget)
+    {
+        self.Name = Name;
+        base.SetStyle(self);
+        multilineSelf.TextView.Name = Name;
+        base.SetStyle(multilineSelf.TextView);
+    }
 
     /// <summary>
     /// Gets or sets the lines.
@@ -614,6 +628,10 @@ public partial class TextBox : TextBoxBase
         {
             Override = new GtkControlOverride(this);
             StyleContext.AddClass("TextBox");
+            // Size to the visible page only: a homogeneous stack takes the hidden multiline page's
+            // minimum height too, which made a single-line box taller than its designed bounds.
+            Hhomogeneous = false;
+            Vhomogeneous = false;
         }
 
         public GtkControlOverride Override { get; set; }

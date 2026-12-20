@@ -112,6 +112,38 @@ public class TextBoxTests
     }
 
     [Fact]
+    public void SingleLineTextBox_FillsDesignedHeight_AndCarriesItsBackColorOnTheEntry()
+    {
+        var form = new Form { ClientSize = new Size(400, 200) };
+        var textBox = new TextBox { Bounds = new Rectangle(10, 10, 256, 27), BackColor = SystemColors.Info };
+        form.Controls.Add(textBox);
+
+        var wrapperHeight = 0;
+        var entryHeight = 0;
+        string[] entryClasses = [];
+        string[] wrapperClasses = [];
+        form.Shown += (s, e) => GLib.Timeout.Add(100, () =>
+        {
+            wrapperHeight = textBox.Widget!.Allocation.Height;
+            entryHeight = textBox.self.Allocation.Height;
+            entryClasses = textBox.self.CssClasses ?? [];
+            wrapperClasses = textBox.Widget!.CssClasses ?? [];
+            form.Close();
+            return false;
+        });
+
+        form.ShowDialog();
+
+        // The hidden multiline page must not make the wrapper taller than designed, and the entry fills it.
+        Assert.Equal(27, wrapperHeight);
+        Assert.Equal(27, entryHeight);
+        // The per-control style class (s<guid>) holding the BackColor is on the entry, not on the wrapper.
+        static bool IsStyleClass(string c) => c.Length > 1 && c[0] == 's' && Guid.TryParse(c.Substring(1), out _);
+        Assert.Contains(entryClasses, IsStyleClass);
+        Assert.DoesNotContain(wrapperClasses, IsStyleClass);
+    }
+
+    [Fact]
     public void Multiline_ShouldSupportMultipleLines()
     {
         var form = new Form();
