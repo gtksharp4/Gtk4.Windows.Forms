@@ -7,6 +7,7 @@
 
 using System.ComponentModel;
 using Gtk;
+using Gtk.Windows.Forms.Dialogs;
 
 namespace System.Windows.Forms;
 
@@ -397,7 +398,7 @@ public abstract class FileDialog : CommonDialog
     {
         get;
         set;
-    }
+    } = true;
 
     /// <summary>
     /// Gets or sets a value indicating whether automatic upgrade enabled.
@@ -414,7 +415,7 @@ public abstract class FileDialog : CommonDialog
     {
         get;
         set;
-    }
+    } = true;
 
     /// <summary>
     /// Gets or sets a value indicating whether check file exists.
@@ -448,7 +449,7 @@ public abstract class FileDialog : CommonDialog
     {
         get;
         set;
-    }
+    } = true;
 
     /// <summary>
     /// Gets or sets the default ext.
@@ -477,7 +478,7 @@ public abstract class FileDialog : CommonDialog
     {
         get;
         set;
-    }
+    } = true;
 
     /// <summary>
     /// Gets or sets the description.
@@ -571,7 +572,7 @@ public abstract class FileDialog : CommonDialog
     {
         get;
         set;
-    }
+    } = 1;
 
     /// <summary>
     /// Gets or sets the initial directory.
@@ -663,7 +664,7 @@ public abstract class FileDialog : CommonDialog
     {
         get;
         set;
-    }
+    } = true;
 
     internal Gtk.FileChooserAction ActionType
     {
@@ -696,6 +697,14 @@ public abstract class FileDialog : CommonDialog
         _filter = null;
         FilterIndex = 1;
         SupportMultiDottedExtensions = false;
+        AutoUpgradeEnabled = true;
+        CheckFileExists = false;
+        CheckPathExists = true;
+        DefaultExt = null;
+        DereferenceLinks = true;
+        RestoreDirectory = false;
+        ShowHelp = false;
+        ValidateNames = true;
     }
 
     /// <summary>
@@ -721,6 +730,174 @@ public abstract class FileDialog : CommonDialog
     /// </c> otherwise.
     /// </returns>
     protected override bool RunDialog(IWin32Window? owner)
+    {
+        return CommonDialogSettings.UseGtkCommonDialog ? RunGtkFileChooser(owner) : RunWinFormsStyleDialog(owner);
+    }
+
+    /// <summary>The kind of WinForms-style dialog this dialog shows.</summary>
+    internal FileDialogMode DialogMode => ActionType switch
+    {
+        Gtk.FileChooserAction.Save => FileDialogMode.Save,
+        Gtk.FileChooserAction.SelectFolder => FileDialogMode.SelectFolder,
+        _ => FileDialogMode.Open
+    };
+
+    /// <summary>Lets a derived dialog add its own options to the WinForms-style dialog.</summary>
+    internal virtual void ConfigureWindow(FileDialogWindowOptions options)
+    {
+    }
+
+    /// <summary>Lets a derived dialog read its own results back from an accepted WinForms-style dialog.</summary>
+    internal virtual void ApplyWindowResult(FileDialogWindow window)
+    {
+    }
+
+    /// <summary>
+    /// The prompts a derived dialog asks about a chosen file before it is accepted (overwrite, create);
+    /// false keeps the dialog open.
+    /// </summary>
+    internal virtual bool PromptForFile(FileDialogWindow window, string path) => true;
+
+    /// <summary>The GTK window of the form that owns the dialog, or of the active form.</summary>
+    internal static Gtk.Window? GetOwnerWindow(IWin32Window? owner)
+    {
+        var form = owner as Form ?? (owner as Control)?.FindForm() ?? Form.ActiveForm;
+
+        return form?.self;
+    }
+
+    /// <summary>Shows the dialog laid out and behaving like the Windows common item dialog.</summary>
+    private bool RunWinFormsStyleDialog(IWin32Window? owner)
+    {
+        var currentDirectory = Environment.CurrentDirectory;
+        var filters = FileDialogLogic.ParseFilter(_filter);
+        var options = new FileDialogWindowOptions
+        {
+            Mode = DialogMode,
+            Title = Title,
+            Multiselect = Multiselect,
+            Filters = filters,
+            FilterIndex = Math.Max(0, FilterIndex - 1),
+            InitialDirectory = InitialDirectory,
+            InitialFileName = FileName,
+            ShowHelp = ShowHelp,
+            Accept = AcceptFileNames,
+            HelpRequested = () => OnHelpRequest(EventArgs.Empty)
+        };
+        ConfigureWindow(options);
+
+        var window = new FileDialogWindow(options, GetOwnerWindow(owner));
+        try
+        {
+            var accepted = window.Run();
+            if (accepted)
+            {
+                if (filters.Count > 0)
+                {
+                    FilterIndex = window.SelectedFilterIndex + 1;
+                }
+
+                ApplyWindowResult(window);
+            }
+
+            return accepted;
+        }
+        finally
+        {
+            window.Destroy();
+            window.Dispose();
+            if (RestoreDirectory)
+            {
+                try
+                {
+                    Environment.CurrentDirectory = currentDirectory;
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.GtkLogger.Debug("FileDialog: cannot restore the current directory: " + ex.Message);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Validates the names the WinForms-style dialog was accepted with, as WinForms does: valid names, an
+    /// existing path, the added extension, an existing file, the derived dialog's prompts, then FileOk.
+    /// </summary>
+    /// <returns>The accepted paths, or null to keep the dialog open.</returns>
+    internal IReadOnlyList<string>? AcceptFileNames(FileDialogWindow window, IReadOnlyList<string> paths, FileDialogFilterEntry? selectedFilter)
+    {
+        var mode = DialogMode;
+        var accepted = new List<string>(paths.Count);
+        foreach (var original in paths)
+        {
+            var path = original;
+            if (mode != FileDialogMode.SelectFolder)
+            {
+                if (ValidateNames && !FileDialogLogic.IsValidFileName(path))
+                {
+                    window.ShowMessage(string.Format(System.Properties.Resources.FileDialog_InvalidName, Path.GetFileName(path)), FileDialogMessageKind.Warning);
+
+                    return null;
+                }
+
+                var directory = Path.GetDirectoryName(path);
+                if (CheckPathExists && !string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                {
+                    window.ShowMessage(string.Format(System.Properties.Resources.FileDialog_PathNotFound, path), FileDialogMessageKind.Warning);
+
+                    return null;
+                }
+
+                if (AddExtension && !Path.HasExtension(path))
+                {
+                    var extension = FileDialogLogic.GetExtensionToAdd(selectedFilter, DefaultExt);
+                    var withExtension = FileDialogLogic.AddExtension(path, extension);
+                    // Opening adds the extension only when the name as typed is not a file.
+                    if (mode == FileDialogMode.Save || !File.Exists(path))
+                    {
+                        path = withExtension;
+                    }
+                }
+
+                if (CheckFileExists && mode == FileDialogMode.Open && !File.Exists(path))
+                {
+                    window.ShowMessage(string.Format(System.Properties.Resources.FileDialog_FileNotFound, path), FileDialogMessageKind.Warning);
+
+                    return null;
+                }
+            }
+
+            if (!PromptForFile(window, path))
+            {
+                return null;
+            }
+
+            accepted.Add(path);
+        }
+
+        // FileOk sees the chosen names; a handler that cancels keeps the dialog open with the previous ones.
+        var previousFileName = FileName;
+        var previousFileNames = FileNames;
+        FileNames = accepted.ToArray();
+        FileName = accepted.Count > 0 ? accepted[0] : string.Empty;
+        var e = new CancelEventArgs();
+        OnFileOk(e);
+        if (e.Cancel)
+        {
+            FileName = previousFileName;
+            FileNames = previousFileNames;
+
+            return null;
+        }
+
+        SelectedDirectory = mode == FileDialogMode.SelectFolder ? FileName : Path.GetDirectoryName(FileName);
+
+        return accepted;
+    }
+
+    /// <summary>Shows the native GTK file chooser (the <c>UseGtkCommonDialog</c> setting).</summary>
+    private bool RunGtkFileChooser(IWin32Window? owner)
     {
         FileChooserDialog? fileDialog = null;
         if (owner != null && owner is Form ownerform)

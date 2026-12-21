@@ -22,6 +22,37 @@ public class SaveFileDialog : FileDialog
     }
 
     /// <summary>
+    /// Resets all properties to their default values.
+    /// </summary>
+    public override void Reset()
+    {
+        base.Reset();
+        OverwritePrompt = true;
+        CreatePrompt = false;
+    }
+
+    /// <inheritdoc />
+    internal override bool PromptForFile(Gtk.Windows.Forms.Dialogs.FileDialogWindow window, string path)
+    {
+        var exists = File.Exists(path);
+        if (exists && OverwritePrompt)
+        {
+            return window.ShowMessage(
+                string.Format(System.Properties.Resources.FileDialog_ConfirmOverwrite, Path.GetFileName(path)),
+                Gtk.Windows.Forms.Dialogs.FileDialogMessageKind.Question);
+        }
+
+        if (!exists && CreatePrompt)
+        {
+            return window.ShowMessage(
+                string.Format(System.Properties.Resources.FileDialog_ConfirmCreate, Path.GetFileName(path)),
+                Gtk.Windows.Forms.Dialogs.FileDialogMessageKind.Question);
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Gets or sets a value indicating whether check write access.
     /// </summary>
     /// <value>

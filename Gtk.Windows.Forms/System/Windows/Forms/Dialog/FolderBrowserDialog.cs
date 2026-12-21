@@ -22,6 +22,35 @@ public sealed class FolderBrowserDialog : FileDialog
     }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the <see cref="P:System.Windows.Forms.FileDialog.Description" />
+    /// is used as the title of the dialog.
+    /// </summary>
+    public bool UseDescriptionForTitle
+    {
+        get;
+        set;
+    }
+
+    /// <inheritdoc />
+    internal override void ConfigureWindow(Gtk.Windows.Forms.Dialogs.FileDialogWindowOptions options)
+    {
+        options.Title = UseDescriptionForTitle && !string.IsNullOrEmpty(Description) ? Description : null;
+        options.InitialDirectory = !string.IsNullOrEmpty(SelectedPath) && Directory.Exists(SelectedPath)
+            ? SelectedPath
+            : InitialDirectory;
+        options.InitialFileName = null;
+        // The Windows folder picker always offers "New folder"; ShowNewFolderButton only affected the
+        // legacy tree dialog.
+        options.ShowNewFolderButton = true;
+    }
+
+    /// <inheritdoc />
+    internal override void ApplyWindowResult(Gtk.Windows.Forms.Dialogs.FileDialogWindow window)
+    {
+        SelectedPath = window.SelectedPaths.Count > 0 ? window.SelectedPaths[0] : SelectedPath;
+    }
+
+    /// <summary>
     /// Gets or sets the root folder.
     /// </summary>
     /// <value>
@@ -101,6 +130,7 @@ public sealed class FolderBrowserDialog : FileDialog
         SelectedPath = string.Empty;
         SelectedPathNeedsCheck = false;
         ShowNewFolderButton = true;
+        UseDescriptionForTitle = false;
         base.Reset();
     }
 

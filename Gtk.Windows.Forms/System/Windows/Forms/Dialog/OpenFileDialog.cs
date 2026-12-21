@@ -17,7 +17,33 @@ public class OpenFileDialog : FileDialog
     /// </summary>
     public OpenFileDialog()
     {
+        // WinForms requires an existing file by default when opening.
+        CheckFileExists = true;
+    }
 
+    /// <summary>
+    /// Resets all properties to their default values.
+    /// </summary>
+    public override void Reset()
+    {
+        base.Reset();
+        CheckFileExists = true;
+        Multiselect = false;
+        ReadOnlyChecked = false;
+        ShowReadOnly = false;
+    }
+
+    /// <inheritdoc />
+    internal override void ConfigureWindow(Gtk.Windows.Forms.Dialogs.FileDialogWindowOptions options)
+    {
+        options.ShowReadOnly = ShowReadOnly;
+        options.ReadOnlyChecked = ReadOnlyChecked;
+    }
+
+    /// <inheritdoc />
+    internal override void ApplyWindowResult(Gtk.Windows.Forms.Dialogs.FileDialogWindow window)
+    {
+        ReadOnlyChecked = window.ReadOnlyChecked;
     }
 
     /// <summary>

@@ -226,4 +226,152 @@
   <data name="Gtk_WebBrowser_Placeholder_No_web_engine_available" xml:space="preserve">
     <value>No web engine is available. Install WebKitGTK 6.0 on Linux or macOS, or the Microsoft Edge WebView2 runtime on Windows.</value>
   </data>
+  <data name="FileDialog_Title_Open" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="FileDialog_Title_SaveAs" xml:space="preserve">
+    <value>Save As</value>
+  </data>
+  <data name="FileDialog_Title_SelectFolder" xml:space="preserve">
+    <value>Select Folder</value>
+  </data>
+  <data name="FileDialog_Button_Open" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="FileDialog_Button_Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="FileDialog_Button_SelectFolder" xml:space="preserve">
+    <value>Select Folder</value>
+  </data>
+  <data name="FileDialog_Button_Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="FileDialog_Button_Help" xml:space="preserve">
+    <value>Help</value>
+  </data>
+  <data name="FileDialog_Label_FileName" xml:space="preserve">
+    <value>File _name:</value>
+  </data>
+  <data name="FileDialog_Label_SaveAsType" xml:space="preserve">
+    <value>Save as type:</value>
+  </data>
+  <data name="FileDialog_Label_Folder" xml:space="preserve">
+    <value>_Folder:</value>
+  </data>
+  <data name="FileDialog_ReadOnly" xml:space="preserve">
+    <value>Open as read-only</value>
+  </data>
+  <data name="FileDialog_NewFolder" xml:space="preserve">
+    <value>New folder</value>
+  </data>
+  <data name="FileDialog_NewFolderName" xml:space="preserve">
+    <value>New folder</value>
+  </data>
+  <data name="FileDialog_Search" xml:space="preserve">
+    <value>Search {0}</value>
+  </data>
+  <data name="FileDialog_Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="FileDialog_Forward" xml:space="preserve">
+    <value>Forward</value>
+  </data>
+  <data name="FileDialog_Up" xml:space="preserve">
+    <value>Up</value>
+  </data>
+  <data name="FileDialog_Refresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="FileDialog_Column_Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="FileDialog_Column_DateModified" xml:space="preserve">
+    <value>Date modified</value>
+  </data>
+  <data name="FileDialog_Column_Type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="FileDialog_Column_Size" xml:space="preserve">
+    <value>Size</value>
+  </data>
+  <data name="FileDialog_Type_Folder" xml:space="preserve">
+    <value>File folder</value>
+  </data>
+  <data name="FileDialog_Type_File" xml:space="preserve">
+    <value>{0} File</value>
+  </data>
+  <data name="FileDialog_Type_Generic" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="FileDialog_Nav_QuickAccess" xml:space="preserve">
+    <value>Quick access</value>
+  </data>
+  <data name="FileDialog_Nav_ThisPC" xml:space="preserve">
+    <value>This PC</value>
+  </data>
+  <data name="FileDialog_Nav_Desktop" xml:space="preserve">
+    <value>Desktop</value>
+  </data>
+  <data name="FileDialog_Nav_Documents" xml:space="preserve">
+    <value>Documents</value>
+  </data>
+  <data name="FileDialog_Nav_Downloads" xml:space="preserve">
+    <value>Downloads</value>
+  </data>
+  <data name="FileDialog_Nav_Music" xml:space="preserve">
+    <value>Music</value>
+  </data>
+  <data name="FileDialog_Nav_Pictures" xml:space="preserve">
+    <value>Pictures</value>
+  </data>
+  <data name="FileDialog_Nav_Videos" xml:space="preserve">
+    <value>Videos</value>
+  </data>
+  <data name="FileDialog_LocalDisk" xml:space="preserve">
+    <value>Local Disk</value>
+  </data>
+  <data name="FileDialog_FileSystem" xml:space="preserve">
+    <value>File System</value>
+  </data>
+  <data name="FileDialog_Yes" xml:space="preserve">
+    <value>_Yes</value>
+  </data>
+  <data name="FileDialog_No" xml:space="preserve">
+    <value>_No</value>
+  </data>
+  <data name="FileDialog_OK" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="FileDialog_FileNotFound" xml:space="preserve">
+    <value>{0}
+File not found.
+Check the file name and try again.</value>
+  </data>
+  <data name="FileDialog_PathNotFound" xml:space="preserve">
+    <value>{0}
+Path does not exist.
+Check the path and try again.</value>
+  </data>
+  <data name="FileDialog_InvalidName" xml:space="preserve">
+    <value>{0}
+The file name is not valid.</value>
+  </data>
+  <data name="FileDialog_ConfirmOverwrite" xml:space="preserve">
+    <value>{0} already exists.
+Do you want to replace it?</value>
+  </data>
+  <data name="FileDialog_ConfirmCreate" xml:space="preserve">
+    <value>{0} doesn't exist.
+Do you want to create it?</value>
+  </data>
+  <data name="FileDialog_AccessDenied" xml:space="preserve">
+    <value>{0} is not accessible.
+
+Access is denied.</value>
+  </data>
+  <data name="FileDialog_CreateFolderFailed" xml:space="preserve">
+    <value>The operation could not be completed.
+{0}</value>
+  </data>
 </root>

@@ -468,5 +468,510 @@ set
                 return resourceMan;
             }
         }
+        /// <summary>
+        /// Looks up a localized string similar to Open.
+        /// </summary>
+        internal static string FileDialog_Title_Open
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Title_Open", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Save As.
+        /// </summary>
+        internal static string FileDialog_Title_SaveAs
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Title_SaveAs", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Select Folder.
+        /// </summary>
+        internal static string FileDialog_Title_SelectFolder
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Title_SelectFolder", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Open.
+        /// </summary>
+        internal static string FileDialog_Button_Open
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Button_Open", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Save.
+        /// </summary>
+        internal static string FileDialog_Button_Save
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Button_Save", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Select Folder.
+        /// </summary>
+        internal static string FileDialog_Button_SelectFolder
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Button_SelectFolder", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Cancel.
+        /// </summary>
+        internal static string FileDialog_Button_Cancel
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Button_Cancel", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Help.
+        /// </summary>
+        internal static string FileDialog_Button_Help
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Button_Help", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to File _name:.
+        /// </summary>
+        internal static string FileDialog_Label_FileName
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Label_FileName", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Save as type:.
+        /// </summary>
+        internal static string FileDialog_Label_SaveAsType
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Label_SaveAsType", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to _Folder:.
+        /// </summary>
+        internal static string FileDialog_Label_Folder
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Label_Folder", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Open as read-only.
+        /// </summary>
+        internal static string FileDialog_ReadOnly
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_ReadOnly", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to New folder.
+        /// </summary>
+        internal static string FileDialog_NewFolder
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_NewFolder", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to New folder.
+        /// </summary>
+        internal static string FileDialog_NewFolderName
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_NewFolderName", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Search {0}.
+        /// </summary>
+        internal static string FileDialog_Search
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Search", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Back.
+        /// </summary>
+        internal static string FileDialog_Back
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Back", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Forward.
+        /// </summary>
+        internal static string FileDialog_Forward
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Forward", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Up.
+        /// </summary>
+        internal static string FileDialog_Up
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Up", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Refresh.
+        /// </summary>
+        internal static string FileDialog_Refresh
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Refresh", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Name.
+        /// </summary>
+        internal static string FileDialog_Column_Name
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Column_Name", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Date modified.
+        /// </summary>
+        internal static string FileDialog_Column_DateModified
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Column_DateModified", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Type.
+        /// </summary>
+        internal static string FileDialog_Column_Type
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Column_Type", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Size.
+        /// </summary>
+        internal static string FileDialog_Column_Size
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Column_Size", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to File folder.
+        /// </summary>
+        internal static string FileDialog_Type_Folder
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Type_Folder", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to {0} File.
+        /// </summary>
+        internal static string FileDialog_Type_File
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Type_File", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to File.
+        /// </summary>
+        internal static string FileDialog_Type_Generic
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Type_Generic", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Quick access.
+        /// </summary>
+        internal static string FileDialog_Nav_QuickAccess
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Nav_QuickAccess", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to This PC.
+        /// </summary>
+        internal static string FileDialog_Nav_ThisPC
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Nav_ThisPC", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Desktop.
+        /// </summary>
+        internal static string FileDialog_Nav_Desktop
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Nav_Desktop", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Documents.
+        /// </summary>
+        internal static string FileDialog_Nav_Documents
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Nav_Documents", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Downloads.
+        /// </summary>
+        internal static string FileDialog_Nav_Downloads
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Nav_Downloads", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Music.
+        /// </summary>
+        internal static string FileDialog_Nav_Music
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Nav_Music", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Pictures.
+        /// </summary>
+        internal static string FileDialog_Nav_Pictures
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Nav_Pictures", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Videos.
+        /// </summary>
+        internal static string FileDialog_Nav_Videos
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Nav_Videos", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to Local Disk.
+        /// </summary>
+        internal static string FileDialog_LocalDisk
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_LocalDisk", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to File System.
+        /// </summary>
+        internal static string FileDialog_FileSystem
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_FileSystem", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to _Yes.
+        /// </summary>
+        internal static string FileDialog_Yes
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_Yes", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to _No.
+        /// </summary>
+        internal static string FileDialog_No
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_No", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to OK.
+        /// </summary>
+        internal static string FileDialog_OK
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_OK", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to {0}.
+        /// </summary>
+        internal static string FileDialog_FileNotFound
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_FileNotFound", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to {0}.
+        /// </summary>
+        internal static string FileDialog_PathNotFound
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_PathNotFound", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to {0}.
+        /// </summary>
+        internal static string FileDialog_InvalidName
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_InvalidName", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to {0} already exists..
+        /// </summary>
+        internal static string FileDialog_ConfirmOverwrite
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_ConfirmOverwrite", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to {0} doesn't exist..
+        /// </summary>
+        internal static string FileDialog_ConfirmCreate
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_ConfirmCreate", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to {0} is not accessible..
+        /// </summary>
+        internal static string FileDialog_AccessDenied
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_AccessDenied", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        /// Looks up a localized string similar to The operation could not be completed..
+        /// </summary>
+        internal static string FileDialog_CreateFolderFailed
+        {
+            get
+            {
+                return ResourceManager.GetString("FileDialog_CreateFolderFailed", resourceCulture);
+            }
+        }
     }
 }
