@@ -47,6 +47,26 @@ public partial class Button : ButtonBase
     }
 
     /// <summary>
+    /// Applies <see cref="DialogResult" /> to the form that hosts the button, then raises <c>Click</c>.
+    /// </summary>
+    /// <remarks>
+    /// This is what WinForms' <c>Button.OnClick</c> does, and what dismisses a form shown with
+    /// <see cref="Form.ShowDialog()" />. The Gtk3 port applied the result from <c>ButtonReleaseEvent</c>, which
+    /// Gtk4 removed, so a mouse click on an OK/Cancel button left the dialog open.
+    /// </remarks>
+    /// <param name="e">The event data.</param>
+    protected override void OnClick(EventArgs e)
+    {
+        var form = FindForm();
+        if (form != null)
+        {
+            form.DialogResult = DialogResult;
+        }
+
+        base.OnClick(e);
+    }
+
+    /// <summary>
     /// Gets the GTK control.
     /// </summary>
     /// <value>

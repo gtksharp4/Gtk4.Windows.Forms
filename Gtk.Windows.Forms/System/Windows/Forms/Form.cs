@@ -1254,10 +1254,10 @@ public partial class Form : ContainerControl, IWin32Window
     /// <param name="button">The accept or cancel button being activated by the keyboard.</param>
     private void ActivateDialogButton(IButtonControl button)
     {
+        // Button.OnClick applies its DialogResult to this form, which already ends a modal loop.
         (button as Control)?.PerformClick();
-        if (button is Button concrete && concrete.DialogResult != DialogResult.None)
+        if (button is Button concrete && concrete.DialogResult != DialogResult.None && self?.ModalLoop == null)
         {
-            DialogResult = concrete.DialogResult;
             Close();
         }
     }
