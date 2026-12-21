@@ -42,6 +42,76 @@ public partial class Label : Control
     public override object GtkControl => self;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the label is sized to its text, as in WinForms: one line, as
+    /// wide as the text needs.
+    /// </summary>
+    /// <remarks>
+    /// The flag used to be stored and nothing more, so a label kept the bounds it was given and its text
+    /// wrapped inside them (<see cref="LabelBase" /> wraps by default), spilling over whatever lay below.
+    /// While on, the widget carries no size request and does not wrap, and size assignments are ignored.
+    /// </remarks>
+    public override bool AutoSize
+    {
+        get => base.AutoSize;
+        set
+        {
+            base.AutoSize = value;
+            self.Wrap = !value;
+            if (value)
+            {
+                self.WidthRequest = -1;
+                self.HeightRequest = -1;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the size the label's text needs on one line.
+    /// </summary>
+    public override System.Drawing.Size PreferredSize
+    {
+        get
+        {
+            // GTK measures a widget with its margins, and the port positions controls by margin.
+            self.Measure(Gtk.Orientation.Horizontal, -1, out _, out var width, out _, out _);
+            width -= self.MarginStart + self.MarginEnd;
+            self.Measure(Gtk.Orientation.Vertical, -1, out _, out var height, out _, out _);
+            height -= self.MarginTop + self.MarginBottom;
+            return new System.Drawing.Size(Math.Max(0, width), Math.Max(0, height));
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the width; with <see cref="AutoSize" /> on it is the text's width and cannot be set.
+    /// </summary>
+    public override int Width
+    {
+        get => AutoSize ? PreferredSize.Width : base.Width;
+        set
+        {
+            if (!AutoSize)
+            {
+                base.Width = value;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the height; with <see cref="AutoSize" /> on it is the text's height and cannot be set.
+    /// </summary>
+    public override int Height
+    {
+        get => AutoSize ? PreferredSize.Height : base.Height;
+        set
+        {
+            if (!AutoSize)
+            {
+                base.Height = value;
+            }
+        }
+    }
+
+    /// <summary>
     /// Attempts to set focus to the label's underlying GTK widget.
     /// Override ensures Focus() works for Label even if widget focus plumbing differs.
     /// </summary>
