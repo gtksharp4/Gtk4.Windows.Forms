@@ -443,8 +443,25 @@ public partial class Form : ContainerControl, IWin32Window
     public override int Left
     {
         get => _location.X;
-        set { _location.X = value; base.Left = value; /* Gtk4: Window.Move removed (WM-managed) */ }
+        set
+        {
+            _location.X = value;
+            if (IsEmbeddedWindow)
+            {
+                base.Left = value;
+            }
+        }
     }
+
+    /// <summary>
+    /// Whether the form is laid out inside another widget (an MDI child), where the margins position it.
+    /// </summary>
+    /// <remarks>
+    /// A top-level Gtk4 window counts its own margins inside its default size, so a Location kept there
+    /// shrank the client area: CenterToScreen at x = 560 left an 800-wide form 240 wide. Gtk4 cannot move
+    /// a top-level window through the managed API; its placement is done natively (StartPosition, CenterToScreen).
+    /// </remarks>
+    private bool IsEmbeddedWindow => _MdiParent != null || self.Parent != null;
 
     /// <summary>
     /// Gets or sets the coordinates of the upper-left corner of the form relative to its container.
@@ -710,7 +727,14 @@ public partial class Form : ContainerControl, IWin32Window
     public override int Top
     {
         get => _location.Y;
-        set { _location.Y = value; base.Top = value; /* Gtk4: Window.Move removed (WM-managed) */ }
+        set
+        {
+            _location.Y = value;
+            if (IsEmbeddedWindow)
+            {
+                base.Top = value;
+            }
+        }
     }
 
     /// <summary>

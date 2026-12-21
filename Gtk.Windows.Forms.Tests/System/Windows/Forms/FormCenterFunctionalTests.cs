@@ -32,6 +32,25 @@ public class FormCenterFunctionalTests
         form.Dispose();
     }
 
+    /// <summary>
+    /// A top-level Gtk4 window counts its margins inside its default size, so a Location stored as margins
+    /// shrank the client area: CenterToScreen at x = 560 left an 800-wide form 240 wide.
+    /// </summary>
+    [Fact]
+    public void CenterToScreen_DoesNotTurnLocationIntoWindowMargins()
+    {
+        var form = new CenterableForm { ClientSize = new System.Drawing.Size(800, 450) };
+
+        form.CenterScreenNow();
+
+        Assert.True(form.Left > 0, "The test needs a working area wider than the form.");
+        Assert.Equal(0, form.Widget!.MarginStart);
+        Assert.Equal(0, form.Widget.MarginTop);
+        Assert.Equal(new System.Drawing.Size(800, 450), form.ClientSize);
+
+        form.Dispose();
+    }
+
     [Fact]
     public void CenterToParent_WithOwner_CentersOnOwnerBounds()
     {

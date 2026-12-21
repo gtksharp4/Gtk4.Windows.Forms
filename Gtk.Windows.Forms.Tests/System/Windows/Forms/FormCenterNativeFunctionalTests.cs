@@ -148,6 +148,51 @@ public class FormCenterNativeFunctionalTests
         form.Dispose();
     }
 
+    /// <summary>
+    /// The template form: ClientSize 800x450 centered from Load. The Location used to land in the window's
+    /// margins, which Gtk4 takes out of the window's size, so the form opened 240 wide.
+    /// </summary>
+    [Fact]
+    public void CenterToScreen_FromLoad_KeepsDesignedClientSize()
+    {
+        var title = "CenterSize_" + System.Guid.NewGuid().ToString("N");
+        var form = new CenterProbeForm { Text = title, ClientSize = new System.Drawing.Size(800, 450) };
+
+        var client = System.Drawing.Size.Empty;
+        var lastClient = System.Drawing.Size.Empty;
+        var stableTicks = 0;
+        var ticks = 0;
+
+        form.Load += (_, _) =>
+        {
+            form.DoCenterToScreen();
+            GLib.Timeout.Add(50, () =>
+            {
+                var current = form.ClientSize;
+                stableTicks = current == lastClient ? stableTicks + 1 : 0;
+                lastClient = current;
+                if (stableTicks < 12 && ++ticks <= 80)
+                {
+                    return true;
+                }
+
+                client = current;
+                form.Close();
+
+                return false;
+            });
+        };
+
+        form.ShowDialog();
+
+        Assert.Equal(800, client.Width);
+        Assert.Equal(450, client.Height);
+        Assert.Equal(0, form.Widget!.MarginStart);
+        Assert.Equal(0, form.Widget.MarginTop);
+
+        form.Dispose();
+    }
+
     /// <summary>Offset of this process's window titled <paramref name="title" /> from its work-area center.</summary>
     private static bool Measure(string title, out int dx, out int dy)
     {
