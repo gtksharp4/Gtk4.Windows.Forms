@@ -45,7 +45,7 @@ public class ResourceManager : Gtk.Resources.ResourceManager
     /// </param>
     /// <param name="assembly">The assembly that contains the resources. Cannot be null.
     /// </param>
-    public ResourceManager(string baseName, Assembly assembly) : base(baseName, assembly, null)
+    public ResourceManager(string baseName, System.Reflection.Assembly assembly) : base(baseName, assembly, null)
     {
 
     }
@@ -65,7 +65,7 @@ public class ResourceManager : Gtk.Resources.ResourceManager
     /// </param>
     /// <param name="resourceSource">The type that serves as the source for the resources. Used to help locate and load resource files.
     /// </param>
-    public ResourceManager(string baseName, Assembly assembly, Type resourceSource) : base(baseName, assembly, resourceSource)
+    public ResourceManager(string baseName, System.Reflection.Assembly assembly, System.Type resourceSource) : base(baseName, assembly, resourceSource)
     {
 
     }

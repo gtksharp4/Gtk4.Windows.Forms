@@ -24,7 +24,7 @@ public class ComponentResourceManager : Gtk.ComponentModel.ComponentResourceMana
     /// <param name="form">
     /// The form.
     /// </param>
-    public ComponentResourceManager(Type form) : base(form)
+    public ComponentResourceManager(System.Type form) : base(form)
     {
 
     }
