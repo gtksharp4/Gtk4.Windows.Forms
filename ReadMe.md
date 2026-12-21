@@ -11,6 +11,20 @@ It makes cross-platform WinForms application development easy and enables existi
 Details:
 [Details](https://bitbucket.org/piero-viano/net4x.gtk.windows.forms/src/main/Resources/README.md)
 
+### File dialogs
+
+`OpenFileDialog`, `SaveFileDialog` and `FolderBrowserDialog` look and behave like the Windows dialogs on every platform. To use GTK's native file chooser instead, set `UseGtkCommonDialog` to `true` as an environment variable or in the application's `app.config`:
+
+```xml
+<configuration>
+  <appSettings>
+    <add key="UseGtkCommonDialog" value="true" />
+  </appSettings>
+</configuration>
+```
+
+What the WinForms-style dialogs do not emulate is listed in `EMULATION-GAPS.md` §2.11.
+
 ### Platform notes and non-goals
 
 The library targets *compile-once, behave-the-same* for mainstream WinForms code. A few areas are Windows-
