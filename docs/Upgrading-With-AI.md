@@ -252,9 +252,9 @@ have been impossible to verify.
 
 - Upstream: [GTKSystem.Windows.Forms](https://github.com/easywebfactory/gtksystem-windows-forms)
   (vendored in this repository as the `gtksystem-windows-forms` submodule, GNU LGPL v3).
-- [EMULATION-GAPS.md](EMULATION-GAPS.md): behaviour that is still open, deviations and non-goals.
-- [API-COMPLETENESS.md](API-COMPLETENESS.md): the measured API-surface diff and how to reproduce it.
-- [Architecture.md](Architecture.md): how the runtime works.
-- [UI-Automation.md](UI-Automation.md): testing your own forms with `Gtk.Windows.Forms.Automation`.
-- [Gtk.Windows.Forms.Article.md](Gtk.Windows.Forms.Article.md): converting a WinForms project, step by
+- [EMULATION-GAPS.md](https://github.com/gtksharp4/Gtk4.Windows.Forms/blob/main/docs/EMULATION-GAPS.md): behaviour that is still open, deviations and non-goals.
+- [API-COMPLETENESS.md](https://github.com/gtksharp4/Gtk4.Windows.Forms/blob/main/docs/API-COMPLETENESS.md): the measured API-surface diff and how to reproduce it.
+- [Architecture.md](https://github.com/gtksharp4/Gtk4.Windows.Forms/blob/main/docs/Architecture.md): how the runtime works.
+- [UI-Automation.md](https://github.com/gtksharp4/Gtk4.Windows.Forms/blob/main/docs/UI-Automation.md): testing your own forms with `Gtk.Windows.Forms.Automation`.
+- [Gtk.Windows.Forms.Article.md](https://github.com/gtksharp4/Gtk4.Windows.Forms/blob/main/docs/Gtk.Windows.Forms.Article.md): converting a WinForms project, step by
   step.
