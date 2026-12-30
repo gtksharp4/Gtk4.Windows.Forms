@@ -42,7 +42,7 @@
         </AssemblyAttribute>
     </ItemGroup>
     <ItemGroup>
-        <PackageReference Include="Net4x.CleanCache" Version="1.0.0" PrivateAssets="All" />
+        <PackageReference Include="Net4x.CleanCache" Version="1.0.1" PrivateAssets="All" />
     </ItemGroup>
     <ItemGroup Condition="'$(TargetFramework)' == 'net462'">
         <!-- 'dynamic' late binding of IWebBrowser2 needs the C# runtime binder; on .NET Framework it is a

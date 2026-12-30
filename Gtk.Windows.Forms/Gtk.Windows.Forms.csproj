@@ -220,7 +220,7 @@
         <PackageReference Include="GtkSharp4" Version="$(GtkSharpPackageVersion)" />
         <PackageReference Include="WebkitGtkSharp4" Version="$(WebKitGtkSharpPackageVersion)" />
         <PackageReference Include="System.Resources.Extensions" Version="$(SystemResourcesExtensionsPackageVersion)" />
-        <PackageReference Include="Net4x.CleanCache" Version="1.0.0" PrivateAssets="All" />
+        <PackageReference Include="Net4x.CleanCache" Version="1.0.1" PrivateAssets="All" />
     </ItemGroup>
     <ItemGroup>
         <Compile Update="GTKControls\Button.cs" />

@@ -43,7 +43,7 @@
     </ItemGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.Web.WebView2" Version="$(WebView2Version)" />
-        <PackageReference Include="Net4x.CleanCache" Version="1.0.0" PrivateAssets="All" />
+        <PackageReference Include="Net4x.CleanCache" Version="1.0.1" PrivateAssets="All" />
     </ItemGroup>
     <ItemGroup>
         <!-- HttpClient for the opt-in runtime bootstrapper; part of the framework from net5 onwards. -->

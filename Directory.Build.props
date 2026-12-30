@@ -9,7 +9,7 @@
       silently walks backwards. 1.0.9 cannot parse a multi-line XML comment in Directory.Nuget.props - it
       crashes with "length ('-2') must be a non-negative value" - which 1.0.10 fixes; do not lower this.
       -->
-        <NuGetUtilityVersion Condition="'$(NuGetUtilityVersion)'==''">1.0.17</NuGetUtilityVersion>
+        <NuGetUtilityVersion Condition="'$(NuGetUtilityVersion)'==''">1.0.23</NuGetUtilityVersion>
         <VersionPrefix>$(GtkWindowsFormsVersion)</VersionPrefix>
         <VersionSuffix>$([System.DateTime]::Now.ToString("yy"))$([System.DateTime]::Now.DayOfYear.ToString("000"))</VersionSuffix>
         <SolutionDir Condition="'$(SolutionDir)'==''">$(MSBuildThisFileDirectory)</SolutionDir>

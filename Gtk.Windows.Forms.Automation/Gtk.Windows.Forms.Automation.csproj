@@ -36,7 +36,7 @@
         </AssemblyAttribute>
     </ItemGroup>
     <ItemGroup>
-        <PackageReference Include="Net4x.CleanCache" Version="1.0.0" PrivateAssets="All" />
+        <PackageReference Include="Net4x.CleanCache" Version="1.0.1" PrivateAssets="All" />
     </ItemGroup>
     <ItemGroup>
         <!-- Gtk.Drawing comes in transitively; captures are returned as its System.Drawing.Bitmap. -->

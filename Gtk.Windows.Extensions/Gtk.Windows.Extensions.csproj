@@ -51,7 +51,7 @@
         </AssemblyAttribute>
     </ItemGroup>
     <ItemGroup>
-        <PackageReference Include="Net4x.CleanCache" Version="1.0.0" PrivateAssets="All" />
+        <PackageReference Include="Net4x.CleanCache" Version="1.0.1" PrivateAssets="All" />
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\Gtk.Windows.Forms\Gtk.Windows.Forms.csproj" />
